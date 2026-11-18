@@ -20,7 +20,13 @@ type Config struct {
 	Shortener ShortenerConfig
 }
 
-func ParseFlags() *Config {
+func GetConfig() *Config {
+	cfg := parseFlags()
+	parseEnv(cfg)
+	return cfg
+}
+
+func parseFlags() *Config {
 	parsedOptions := new(Config)
 
 	flag.StringVar(&parsedOptions.Server.Address, "a", ":8080", "Укажите адрес запуска HTTP-сервера (например, localhost:8888)")

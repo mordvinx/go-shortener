@@ -24,12 +24,18 @@ func TestStorageSurvivesRestart(t *testing.T) {
 	if output, err := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", binaryPath, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
-	for _, mode := range []string{"default", "flag", "environment", "environment overrides flag"} {
+	for _, mode := range []string{"default", "flag", "environment", "environment overrides flag", "empty environment preserves flag", "empty environment preserves default"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "shortener.json")
 			var args, env []string
 			switch mode {
+			case "empty environment preserves flag":
+				path = filepath.Join(dir, "flag.json")
+				args = []string{"-f", path}
+				env = []string{"FILE_STORAGE_PATH="}
+			case "empty environment preserves default":
+				env = []string{"FILE_STORAGE_PATH="}
 			case "flag":
 				path = filepath.Join(dir, "flag.json")
 				args = []string{"-f", path}

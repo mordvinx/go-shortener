@@ -1,10 +1,8 @@
 package handler
 
 import (
-	"bytes"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +12,8 @@ import (
 
 	"github.com/mordvinx/go-shortener/internal/repository"
 	"github.com/mordvinx/go-shortener/internal/service"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 type recordingShortener struct {
@@ -30,7 +30,7 @@ func (s *recordingShortener) Shorten(string) (string, error) {
 }
 
 func (s *recordingShortener) Resolve(string) (string, error) {
-	return "", nil
+	return "", s.err
 }
 
 func TestShortenBodyReadError(t *testing.T) {
@@ -60,11 +60,8 @@ func TestShortenServiceError(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("https://example.com/"))
 	w := httptest.NewRecorder()
 
-	// The standard logger is shared, so this test must not run in parallel.
-	var logs bytes.Buffer
-	previousOutput := log.Writer()
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(previousOutput) })
+	core, logs := observer.New(zap.InfoLevel)
+	h.Logger = zap.New(core)
 
 	h.Shorten(w, r)
 
@@ -78,8 +75,9 @@ func TestShortenServiceError(t *testing.T) {
 	if got, want := w.Body.String(), "Internal Server Error\n"; got != want {
 		t.Errorf("got body %q, want %q", got, want)
 	}
-	if !strings.Contains(logs.String(), serviceErr.Error()) {
-		t.Errorf("log %q does not contain service error %q", logs.String(), serviceErr)
+	entries := logs.All()
+	if len(entries) != 1 || entries[0].ContextMap()["error"] != serviceErr.Error() {
+		t.Errorf("missing service error in logs: %v", entries)
 	}
 }
 

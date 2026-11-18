@@ -1,9 +1,11 @@
 package repository
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,7 +43,9 @@ func TestFileRestoreAndDuplicate(t *testing.T) {
 
 func TestFileRestoreMaximumSequence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "links.json")
-	data := `[{"uuid":"12","short_url":"a","original_url":"https://example.com/a"},{"uuid":"3","short_url":"b","original_url":"https://example.com/b"}]`
+	data := `{"uuid":"12","short_url":"a","original_url":"https://example.com/a"}
+{"uuid":"3","short_url":"b","original_url":"https://example.com/b"}
+`
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +69,7 @@ func TestFileRestoreMaximumSequence(t *testing.T) {
 }
 
 func TestFileRejectsInvalidData(t *testing.T) {
-	for _, data := range []string{`{`, `{}`, `[{"uuid":"bad","short_url":"a","original_url":"x"}]`} {
+	for _, data := range []string{`{`, `{}`, `{"uuid":"bad","short_url":"a","original_url":"x"}`} {
 		path := filepath.Join(t.TempDir(), "links.json")
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
@@ -104,5 +108,36 @@ func TestFileWriteError(t *testing.T) {
 func TestFileReadError(t *testing.T) {
 	if _, err := NewFile(t.TempDir()); err == nil {
 		t.Error("expected error when reading a directory as a file")
+	}
+}
+
+func TestFileAppendsJSONL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "links.jsonl")
+	// Preserve formatting of existing records: saving must append, not rewrite.
+	original := "{\"uuid\": \"1\", \"short_url\": \"first\", \"original_url\": \"https://example.com/first\"}\n"
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save("second", "https://example.com/second"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(data), original) {
+		t.Fatal("existing records were rewritten")
+	}
+	appended := strings.TrimPrefix(string(data), original)
+	var record fileRecord
+	if err := json.Unmarshal([]byte(appended), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.ShortURL != "second" || record.UUID != "2" || !strings.HasSuffix(appended, "\n") {
+		t.Fatalf("invalid appended record: %q", appended)
 	}
 }

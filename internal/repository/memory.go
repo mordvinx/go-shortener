@@ -6,6 +6,8 @@ import (
 	"sync"
 )
 
+var ErrNotFound = errors.New("short ID not found")
+
 var ErrAlreadyExists = errors.New("short ID already exists")
 
 type Memory struct {
@@ -32,7 +34,7 @@ func (m *Memory) Get(id string) (string, error) {
 	defer m.mu.Unlock()
 	url, ok := m.links[id]
 	if !ok {
-		return "", fmt.Errorf("URL not found for short ID %q", id)
+		return "", fmt.Errorf("short ID %q: %w", id, ErrNotFound)
 	}
 	return url, nil
 }

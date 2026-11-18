@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,7 +19,7 @@ func TestResolve(t *testing.T) {
 		wantLocation string
 	}{
 		{"known ID", "known", http.StatusTemporaryRedirect, originalURL},
-		{"unknown ID", "unknown", http.StatusBadRequest, ""},
+		{"unknown ID", "unknown", http.StatusNotFound, ""},
 	}
 
 	for _, tt := range tests {
@@ -44,5 +45,14 @@ func TestResolve(t *testing.T) {
 				t.Errorf("Want Location header to be %q, got %q", tt.wantLocation, gotLocation)
 			}
 		})
+	}
+}
+
+func TestResolveStorageError(t *testing.T) {
+	h := &Handler{Shortener: &recordingShortener{err: errors.New("storage unavailable")}}
+	response := httptest.NewRecorder()
+	h.Router().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/known", nil))
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("status=%d, want 500", response.Code)
 	}
 }

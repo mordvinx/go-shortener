@@ -1,7 +1,11 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
+
+	"github.com/mordvinx/go-shortener/internal/repository"
+	"go.uber.org/zap"
 )
 
 func (h *Handler) Resolve(w http.ResponseWriter, r *http.Request) {
@@ -10,7 +14,12 @@ func (h *Handler) Resolve(w http.ResponseWriter, r *http.Request) {
 	url, err := h.Shortener.Resolve(short)
 
 	if err != nil {
-		http.Error(w, "This link is not valid", http.StatusBadRequest)
+		if errors.Is(err, repository.ErrNotFound) {
+			http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		} else {
+			h.logger().Info("resolve URL", zap.Error(err))
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}
 		return
 	}
 

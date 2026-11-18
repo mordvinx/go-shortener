@@ -4,10 +4,13 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/mordvinx/go-shortener/internal/middleware"
 )
 
 func (h *Handler) Router() http.Handler {
 	mux := chi.NewRouter()
+	mux.Use(middleware.Logging(h.logger()))
+	mux.Use(middleware.Gzip(h.logger()))
 
 	mux.Post("/", h.Shorten)
 	mux.Post("/api/shorten", h.ShortenJSON)

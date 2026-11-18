@@ -2,7 +2,7 @@ package config
 
 import "os"
 
-func ParseEnv(cfg *Config) {
+func parseEnv(cfg *Config) {
 	if path, ok := os.LookupEnv("FILE_STORAGE_PATH"); ok && path != "" {
 		cfg.Storage.FilePath = path
 	}

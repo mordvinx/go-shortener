@@ -8,7 +8,6 @@ import (
 
 	"github.com/mordvinx/go-shortener/internal/config"
 	"github.com/mordvinx/go-shortener/internal/handler"
-	"github.com/mordvinx/go-shortener/internal/middleware"
 	"github.com/mordvinx/go-shortener/internal/repository"
 	"github.com/mordvinx/go-shortener/internal/service"
 )
@@ -20,20 +19,20 @@ func main() {
 	}
 	defer func() { _ = logger.Sync() }()
 
-	cfg := config.ParseFlags()
-	config.ParseEnv(cfg)
+	cfg := config.GetConfig()
 
 	store, err := repository.NewFile(cfg.Storage.FilePath)
 	if err != nil {
-		log.Fatal(err)
+		logger.Fatal("open storage", zap.Error(err))
 	}
 
 	h := handler.Handler{
+		Logger:    logger,
 		Base:      cfg.Shortener.BaseURL,
 		Shortener: service.NewShortener(store, store.NextCounter()),
 	}
 
-	if err := http.ListenAndServe(cfg.Server.Address, middleware.Logging(logger)(middleware.Gzip(h.Router()))); err != nil {
-		log.Fatal(err)
+	if err := http.ListenAndServe(cfg.Server.Address, h.Router()); err != nil {
+		logger.Fatal("serve HTTP", zap.Error(err))
 	}
 }

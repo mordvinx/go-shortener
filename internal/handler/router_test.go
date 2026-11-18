@@ -64,8 +64,12 @@ func TestInvalidRequests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, strings.NewReader(tc.body)))
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("got status %d, want 400", w.Code)
+			want := http.StatusBadRequest
+			if tc.name == "unknown ID" {
+				want = http.StatusNotFound
+			}
+			if w.Code != want {
+				t.Fatalf("got status %d, want %d", w.Code, want)
 			}
 		})
 	}

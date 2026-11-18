@@ -3,52 +3,69 @@ package middleware
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"go.uber.org/zap"
 )
 
-// Gzip decodes gzip requests and compresses JSON and HTML responses when accepted.
-func Gzip(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "gzip") {
-			reader, err := gzip.NewReader(r.Body)
-			if err != nil {
-				http.Error(w, "Invalid gzip body", http.StatusBadRequest)
-				return
-			}
-			body, err := io.ReadAll(reader)
-			reader.Close()
-			if err != nil {
-				http.Error(w, "Invalid gzip body", http.StatusBadRequest)
-				return
-			}
-			r.Body.Close()
-			r.Body = io.NopCloser(bytes.NewReader(body))
-			r.ContentLength = int64(len(body))
-			r.Header.Del("Content-Encoding")
-			r.Header.Del("Content-Length")
-		}
+// MaxBodyBytes limits both compressed and decompressed request bodies.
+const MaxBodyBytes int64 = 1 << 20 // 1 MiB, both compressed and decompressed.
 
-		// Responses can differ by Accept-Encoding, including the uncompressed variant.
-		w.Header().Add("Vary", "Accept-Encoding")
-		if !acceptsGzip(r.Header.Values("Accept-Encoding")) || r.Method == http.MethodHead {
-			next.ServeHTTP(w, r)
-			return
-		}
-		wrapped := &gzipResponseWriter{ResponseWriter: w}
-		defer func() {
-			if wrapped.writer != nil {
-				if err := wrapped.writer.Close(); err != nil {
-					log.Printf("failed to close gzip response: %v", err)
+// Gzip decodes gzip requests and compresses JSON and HTML responses when accepted.
+func Gzip(logger *zap.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "gzip") {
+				r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+				reader, err := gzip.NewReader(r.Body)
+				if err != nil {
+					gzipBodyError(w, err)
+					return
 				}
+				body, err := io.ReadAll(http.MaxBytesReader(w, io.NopCloser(reader), MaxBodyBytes))
+				reader.Close()
+				if err != nil {
+					gzipBodyError(w, err)
+					return
+				}
+				r.Body.Close()
+				r.Body = io.NopCloser(bytes.NewReader(body))
+				r.ContentLength = int64(len(body))
+				r.Header.Del("Content-Encoding")
+				r.Header.Del("Content-Length")
 			}
-		}()
-		next.ServeHTTP(wrapped, r)
-	})
+
+			// Responses can differ by Accept-Encoding, including the uncompressed variant.
+			w.Header().Add("Vary", "Accept-Encoding")
+			if !acceptsGzip(r.Header.Values("Accept-Encoding")) || r.Method == http.MethodHead {
+				next.ServeHTTP(w, r)
+				return
+			}
+			wrapped := &gzipResponseWriter{ResponseWriter: w}
+			defer func() {
+				if wrapped.writer != nil {
+					if err := wrapped.writer.Close(); err != nil {
+						logger.Info("failed to close gzip response", zap.Error(err))
+					}
+				}
+			}()
+			next.ServeHTTP(wrapped, r)
+		})
+	}
+}
+
+func gzipBodyError(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, "Invalid gzip body", http.StatusBadRequest)
 }
 
 func acceptsGzip(values []string) bool {

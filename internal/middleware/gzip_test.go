@@ -1,4 +1,4 @@
-package middleware
+package middleware_test
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/mordvinx/go-shortener/internal/handler"
+	"github.com/mordvinx/go-shortener/internal/middleware"
 	"github.com/mordvinx/go-shortener/internal/repository"
 	"github.com/mordvinx/go-shortener/internal/service"
 	"go.uber.org/zap"
@@ -53,7 +54,7 @@ func TestGzipRoundTrip(t *testing.T) {
 		for _, compressedResponse := range []bool{false, true} {
 			t.Run(strconv.FormatBool(compressedRequest)+"/"+strconv.FormatBool(compressedResponse), func(t *testing.T) {
 				h := &handler.Handler{Base: "http://localhost:8080", Shortener: service.NewShortener(repository.NewMemory(), 0)}
-				router := Gzip(h.Router())
+				router := h.Router()
 				const original = "https://example.com/page"
 				body := []byte(`{"url":"` + original + `"}`)
 				if compressedRequest {
@@ -123,7 +124,7 @@ func TestGzipResponse(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/", nil)
 			r.Header.Set("Accept-Encoding", tt.accept)
 			w := httptest.NewRecorder()
-			Gzip(next).ServeHTTP(w, r)
+			middleware.Gzip(zap.NewNop())(next).ServeHTTP(w, r)
 			if got := w.Header().Get("Content-Encoding") == "gzip"; got != tt.compress {
 				t.Fatalf("compressed=%v", got)
 			}
@@ -150,7 +151,7 @@ func TestGzipInvalidRequest(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
 		r.Header.Set("Content-Encoding", "gzip")
 		w := httptest.NewRecorder()
-		Gzip(next).ServeHTTP(w, r)
+		middleware.Gzip(zap.NewNop())(next).ServeHTTP(w, r)
 		if w.Code != http.StatusBadRequest || called {
 			t.Errorf("status=%d handler called=%v", w.Code, called)
 		}
@@ -163,7 +164,7 @@ func TestGzipPlainEndpoint(t *testing.T) {
 	r.Header.Set("Content-Encoding", "gzip")
 	r.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	Gzip(h.Router()).ServeHTTP(w, r)
+	h.Router().ServeHTTP(w, r)
 	if w.Code != http.StatusCreated || w.Header().Get("Content-Encoding") != "" || !strings.HasPrefix(w.Body.String(), h.Base+"/") {
 		t.Errorf("status=%d headers=%v body=%q", w.Code, w.Header(), w.Body.String())
 	}
@@ -178,7 +179,7 @@ func TestGzipLoggingCountsCompressedBytes(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	Logging(zap.New(core))(Gzip(next)).ServeHTTP(w, r)
+	middleware.Logging(zap.New(core))(middleware.Gzip(zap.NewNop())(next)).ServeHTTP(w, r)
 	entries := logs.All()
 	if len(entries) != 1 {
 		t.Fatalf("entries=%d", len(entries))
