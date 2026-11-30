@@ -1,6 +1,10 @@
 package handler
 
-import "go.uber.org/zap"
+import (
+	"context"
+
+	"go.uber.org/zap"
+)
 
 type Shortener interface {
 	Shorten(url string) (string, error)
@@ -11,6 +15,7 @@ type Handler struct {
 	Logger    *zap.Logger
 	Base      string
 	Shortener Shortener
+	PingDB    func(context.Context) error
 }
 
 func (h *Handler) logger() *zap.Logger {
