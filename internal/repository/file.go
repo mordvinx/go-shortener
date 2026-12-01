@@ -46,7 +46,7 @@ func NewFile(path string) (*File, error) {
 			return nil, fmt.Errorf("parse storage sequence: %w", err)
 		}
 		if err := f.memory.Save(record.ShortURL, record.OriginalURL); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("restore link from storage: %w", err)
 		}
 		if number > f.next {
 			f.next = number
@@ -66,10 +66,19 @@ func (f *File) NextCounter() uint64 {
 func (f *File) Save(id, url string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if _, err := f.memory.Get(id); err == nil {
-		return fmt.Errorf("save short ID %q: %w", id, ErrAlreadyExists)
+	if err := f.memory.Save(id, url); err != nil {
+		return fmt.Errorf("save link to file storage: %w", err)
 	}
 	record := fileRecord{UUID: strconv.FormatUint(f.next+1, 10), ShortURL: id, OriginalURL: url}
+	if err := f.appendRecord(record); err != nil {
+		f.memory.remove(id)
+		return err
+	}
+	f.next++
+	return nil
+}
+
+func (f *File) appendRecord(record fileRecord) error {
 	file, err := os.OpenFile(f.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return fmt.Errorf("open storage for append: %w", err)
@@ -82,13 +91,11 @@ func (f *File) Save(id, url string) error {
 	if closeErr != nil {
 		return fmt.Errorf("close storage: %w", closeErr)
 	}
-	if err := f.memory.Save(id, url); err != nil {
-		return err
-	}
-	f.next++
 	return nil
 }
 
 func (f *File) Get(id string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.memory.Get(id)
 }

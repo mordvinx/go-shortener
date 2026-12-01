@@ -84,13 +84,27 @@ func TestFileRejectsInvalidData(t *testing.T) {
 	}
 }
 
+func TestFileRestoreDuplicateReportsLoadError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "links.jsonl")
+	data := `{"uuid":"1","short_url":"a","original_url":"https://example.com/a"}
+{"uuid":"2","short_url":"a","original_url":"https://example.com/b"}
+`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewFile(path)
+	if !errors.Is(err, ErrAlreadyExists) || !strings.Contains(err.Error(), "restore link from storage") {
+		t.Fatalf("restore error = %v, want duplicate error with restore context", err)
+	}
+}
+
 func TestFileWriteError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "links.json")
 	store, err := NewFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A directory cannot be overwritten with JSON.
+	// A directory prevents appending a record.
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +116,22 @@ func TestFileWriteError(t *testing.T) {
 	}
 	if store.NextCounter() != 0 {
 		t.Error("failed save advanced counter")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save("new", "https://example.com/new"); err != nil {
+		t.Fatalf("retry save: %v", err)
+	}
+	restored, err := NewFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := restored.Get("new"); err != nil || got != "https://example.com/new" {
+		t.Fatalf("restored link = %q, %v", got, err)
+	}
+	if restored.NextCounter() != 1 {
+		t.Fatalf("restored counter = %d, want 1", restored.NextCounter())
 	}
 }
 

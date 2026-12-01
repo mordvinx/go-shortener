@@ -38,3 +38,9 @@ func (m *Memory) Get(id string) (string, error) {
 	}
 	return url, nil
 }
+
+func (m *Memory) remove(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.links, id)
+}
