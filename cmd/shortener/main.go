@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"net/http"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.uber.org/zap"
@@ -23,26 +25,36 @@ func main() {
 
 	cfg := config.GetConfig()
 
-	store, err := repository.NewFile(cfg.Storage.FilePath)
-	if err != nil {
-		logger.Fatal("open storage", zap.Error(err))
-	}
+	h := handler.Handler{Logger: logger, Base: cfg.Shortener.BaseURL}
+	var store service.Repository
+	var counter uint64
 
-	h := handler.Handler{
-		Logger:    logger,
-		Base:      cfg.Shortener.BaseURL,
-		Shortener: service.NewShortener(store, store.NextCounter()),
-	}
-
-	if cfg.Storage.DatabaseDSN != "" {
+	switch {
+	case cfg.Storage.DatabaseDSN != "":
 		db, err := sql.Open("pgx", cfg.Storage.DatabaseDSN)
 		if err != nil {
 			logger.Fatal("configure database", zap.Error(err))
 		}
 		defer db.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		postgres, next, err := repository.NewPostgres(ctx, db)
+		cancel()
+		if err != nil {
+			logger.Fatal("initialize database storage", zap.Error(err))
+		}
+		store, counter = postgres, next
 		h.PingDB = db.PingContext
+	case cfg.Storage.FilePath != "":
+		file, err := repository.NewFile(cfg.Storage.FilePath)
+		if err != nil {
+			logger.Fatal("open storage", zap.Error(err))
+		}
+		store, counter = file, file.NextCounter()
+	default:
+		store = repository.NewMemory()
 	}
 
+	h.Shortener = service.NewShortener(store, counter)
 	if err := http.ListenAndServe(cfg.Server.Address, h.Router()); err != nil {
 		logger.Fatal("serve HTTP", zap.Error(err))
 	}

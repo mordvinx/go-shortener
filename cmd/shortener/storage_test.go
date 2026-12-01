@@ -24,7 +24,7 @@ func TestStorageSurvivesRestart(t *testing.T) {
 	if output, err := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", binaryPath, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
-	for _, mode := range []string{"default", "flag", "environment", "environment overrides flag", "empty environment preserves flag", "empty environment preserves default"} {
+	for _, mode := range []string{"flag", "environment", "environment overrides flag", "empty environment preserves flag"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "shortener.json")
@@ -33,8 +33,6 @@ func TestStorageSurvivesRestart(t *testing.T) {
 			case "empty environment preserves flag":
 				path = filepath.Join(dir, "flag.json")
 				args = []string{"-f", path}
-				env = []string{"FILE_STORAGE_PATH="}
-			case "empty environment preserves default":
 				env = []string{"FILE_STORAGE_PATH="}
 			case "flag":
 				path = filepath.Join(dir, "flag.json")
@@ -65,6 +63,63 @@ func TestStorageSurvivesRestart(t *testing.T) {
 			assertStoredLink(t, address, second, "https://example.com/second")
 		})
 	}
+	t.Run("memory without configured storage", func(t *testing.T) {
+		dir := t.TempDir()
+		address, stop := startStorageServer(t, binaryPath, dir, nil, nil)
+		const original = "https://example.com/in-memory"
+		link := createStoredLink(t, address, original, false)
+		assertStoredLink(t, address, link, original)
+		stop()
+
+		address, stop = startStorageServer(t, binaryPath, dir, nil, nil)
+		defer stop()
+		assertMissingLink(t, address, link)
+		if _, err := os.Stat(filepath.Join(dir, "shortener.json")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected default storage file: %v", err)
+		}
+	})
+	t.Run("postgres takes precedence and persists", func(t *testing.T) {
+		dsn := os.Getenv("SHORTENER_TEST_DATABASE_DSN")
+		if dsn == "" {
+			t.Skip("set SHORTENER_TEST_DATABASE_DSN to an empty test database")
+		}
+		dir := t.TempDir()
+		// A directory is an invalid file path. Startup succeeds only if PostgreSQL takes precedence.
+		args := []string{"-d", dsn, "-f", dir}
+		address, stop := startStorageServer(t, binaryPath, dir, args, nil)
+		const original = "https://example.com/in-postgres"
+		link := createStoredLink(t, address, original, false)
+		assertStoredLink(t, address, link, original)
+		stop()
+
+		address, stop = startStorageServer(t, binaryPath, dir, args, nil)
+		defer stop()
+		assertStoredLink(t, address, link, original)
+		second := createStoredLink(t, address, "https://example.com/another-postgres-link", true)
+		if linkCounter(t, second) <= linkCounter(t, link) {
+			t.Fatal("counter did not advance after restart")
+		}
+		assertMissingLink(t, address, "unknown-id")
+	})
+}
+
+func assertMissingLink(t *testing.T, address, link string) {
+	t.Helper()
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	response, err := client.Get("http://" + address + "/" + strings.TrimPrefix(u.Path, "/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing link status=%d, want 404", response.StatusCode)
+	}
 }
 
 func startStorageServer(t *testing.T, binaryPath, dir string, args, env []string) (string, func()) {
@@ -74,7 +129,7 @@ func startStorageServer(t *testing.T, binaryPath, dir string, args, env []string
 	cmd := exec.CommandContext(ctx, binaryPath, append([]string{"-a", address, "-b", "http://" + address}, args...)...)
 	cmd.Dir = dir
 	for _, item := range os.Environ() {
-		if !strings.HasPrefix(item, "SERVER_ADDRESS=") && !strings.HasPrefix(item, "BASE_URL=") && !strings.HasPrefix(item, "FILE_STORAGE_PATH=") {
+		if !strings.HasPrefix(item, "SERVER_ADDRESS=") && !strings.HasPrefix(item, "BASE_URL=") && !strings.HasPrefix(item, "FILE_STORAGE_PATH=") && !strings.HasPrefix(item, "DATABASE_DSN=") {
 			cmd.Env = append(cmd.Env, item)
 		}
 	}
