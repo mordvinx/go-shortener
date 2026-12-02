@@ -29,6 +29,11 @@ func (s *recordingShortener) Shorten(string) (string, error) {
 	return "test-id", nil
 }
 
+func (s *recordingShortener) ShortenBatch([]string) ([]string, error) {
+	s.called = true
+	return nil, s.err
+}
+
 func (s *recordingShortener) Resolve(string) (string, error) {
 	return "", s.err
 }

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,29 +65,45 @@ func (f *File) NextCounter() uint64 {
 }
 
 func (f *File) Save(id, url string) error {
+	return f.SaveBatch([]Link{{ID: id, URL: url}})
+}
+
+func (f *File) SaveBatch(links []Link) error {
+	if len(links) == 0 {
+		return nil
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.memory.Save(id, url); err != nil {
-		return fmt.Errorf("save link to file storage: %w", err)
+	if err := f.memory.SaveBatch(links); err != nil {
+		return fmt.Errorf("save links to file storage: %w", err)
 	}
-	record := fileRecord{UUID: strconv.FormatUint(f.next+1, 10), ShortURL: id, OriginalURL: url}
-	if err := f.appendRecord(record); err != nil {
-		f.memory.remove(id)
+
+	if err := f.appendRecords(links); err != nil {
+		f.memory.removeBatch(links)
 		return err
 	}
-	f.next++
+	f.next += uint64(len(links))
 	return nil
 }
 
-func (f *File) appendRecord(record fileRecord) error {
+func (f *File) appendRecords(links []Link) error {
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	for i, link := range links {
+		record := fileRecord{UUID: strconv.FormatUint(f.next+uint64(i)+1, 10), ShortURL: link.ID, OriginalURL: link.URL}
+		if err := encoder.Encode(record); err != nil {
+			return fmt.Errorf("encode storage record: %w", err)
+		}
+	}
+
 	file, err := os.OpenFile(f.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return fmt.Errorf("open storage for append: %w", err)
 	}
-	encodeErr := json.NewEncoder(file).Encode(record)
+	_, writeErr := file.Write(data.Bytes())
 	closeErr := file.Close()
-	if encodeErr != nil {
-		return fmt.Errorf("append storage: %w", encodeErr)
+	if writeErr != nil {
+		return fmt.Errorf("append storage: %w", writeErr)
 	}
 	if closeErr != nil {
 		return fmt.Errorf("close storage: %w", closeErr)
