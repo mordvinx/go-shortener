@@ -14,6 +14,7 @@ func (h *Handler) Router() http.Handler {
 
 	mux.Post("/", h.Shorten)
 	mux.Post("/api/shorten", h.ShortenJSON)
+	mux.Post("/api/shorten/batch", h.ShortenBatch)
 
 	mux.Get("/ping", h.Ping)
 	mux.Get("/{id}", h.Resolve)

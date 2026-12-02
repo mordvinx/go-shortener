@@ -3,10 +3,13 @@ package service
 import (
 	"fmt"
 	"sync"
+
+	"github.com/mordvinx/go-shortener/internal/repository"
 )
 
 type Repository interface {
 	Save(id, url string) error
+	SaveBatch([]repository.Link) error
 	Get(id string) (string, error)
 }
 
@@ -33,6 +36,27 @@ func (s *Shortener) Shorten(url string) (string, error) {
 	}
 	s.counter++
 	return id, nil
+}
+
+func (s *Shortener) ShortenBatch(urls []string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	links := make([]repository.Link, len(urls))
+	ids := make([]string, len(urls))
+	for i, url := range urls {
+		id, err := generateID(s.counter + uint64(i))
+		if err != nil {
+			return nil, err
+		}
+		links[i] = repository.Link{ID: id, URL: url}
+		ids[i] = id
+	}
+	if err := s.repository.SaveBatch(links); err != nil {
+		return nil, fmt.Errorf("save shortened URLs: %w", err)
+	}
+	s.counter += uint64(len(links))
+	return ids, nil
 }
 
 func (s *Shortener) Resolve(short string) (string, error) {

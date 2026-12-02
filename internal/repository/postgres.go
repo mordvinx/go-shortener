@@ -39,11 +39,32 @@ func NewPostgres(ctx context.Context, db *sql.DB) (*Postgres, uint64, error) {
 	return &Postgres{db: db}, counter, nil
 }
 
+const insertLink = "INSERT INTO shortened_urls (short_id, original_url) VALUES ($1, $2)"
+
 func (p *Postgres) Save(id, url string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, err := p.db.ExecContext(ctx, "INSERT INTO shortened_urls (short_id, original_url) VALUES ($1, $2)", id, url)
+	_, err := p.db.ExecContext(ctx, insertLink, id, url)
 	return err
+}
+
+func (p *Postgres) SaveBatch(links []Link) error {
+	if len(links) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, link := range links {
+		if _, err := tx.ExecContext(ctx, insertLink, link.ID, link.URL); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (p *Postgres) Get(id string) (string, error) {

@@ -48,10 +48,14 @@ func TestStorageSurvivesRestart(t *testing.T) {
 			address, stop := startStorageServer(t, binaryPath, dir, args, env)
 			first := createStoredLink(t, address, "https://example.com/first", false)
 			firstCounter := linkCounter(t, first)
+			batch := createStoredBatch(t, address)
 			stop()
 			// Explicitly reopen the expected file, proving which path was selected.
 			address, stop = startStorageServer(t, binaryPath, dir, []string{"-f", path}, nil)
 			assertStoredLink(t, address, first, "https://example.com/first")
+			for i, link := range batch {
+				assertStoredLink(t, address, link, batchOriginals[i])
+			}
 			second := createStoredLink(t, address, "https://example.com/second", true)
 			if got := linkCounter(t, second); got <= firstCounter {
 				t.Fatalf("counter did not advance: %d <= %d", got, firstCounter)
@@ -69,6 +73,10 @@ func TestStorageSurvivesRestart(t *testing.T) {
 		const original = "https://example.com/in-memory"
 		link := createStoredLink(t, address, original, false)
 		assertStoredLink(t, address, link, original)
+		batch := createStoredBatch(t, address)
+		for i, short := range batch {
+			assertStoredLink(t, address, short, batchOriginals[i])
+		}
 		stop()
 
 		address, stop = startStorageServer(t, binaryPath, dir, nil, nil)
@@ -89,18 +97,62 @@ func TestStorageSurvivesRestart(t *testing.T) {
 		address, stop := startStorageServer(t, binaryPath, dir, args, nil)
 		const original = "https://example.com/in-postgres"
 		link := createStoredLink(t, address, original, false)
-		assertStoredLink(t, address, link, original)
+		batch := createStoredBatch(t, address)
 		stop()
 
 		address, stop = startStorageServer(t, binaryPath, dir, args, nil)
 		defer stop()
 		assertStoredLink(t, address, link, original)
+		for i, short := range batch {
+			assertStoredLink(t, address, short, batchOriginals[i])
+		}
 		second := createStoredLink(t, address, "https://example.com/another-postgres-link", true)
-		if linkCounter(t, second) <= linkCounter(t, link) {
+		if linkCounter(t, second) <= linkCounter(t, batch[len(batch)-1]) {
 			t.Fatal("counter did not advance after restart")
 		}
 		assertMissingLink(t, address, "unknown-id")
 	})
+}
+
+var batchOriginals = [2]string{"https://example.com/batch-a", "https://example.com/batch-b"}
+
+func createStoredBatch(t *testing.T, address string) []string {
+	t.Helper()
+	payload := []map[string]string{
+		{"correlation_id": "a", "original_url": batchOriginals[0]},
+		{"correlation_id": "b", "original_url": batchOriginals[1]},
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: time.Second}
+	response, err := client.Post("http://"+address+"/api/shorten/batch", "application/json", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusCreated || response.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("batch: status=%d, Content-Type=%q", response.StatusCode, response.Header.Get("Content-Type"))
+	}
+	var items []struct {
+		CorrelationID string `json:"correlation_id"`
+		ShortURL      string `json:"short_url"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != len(payload) {
+		t.Fatalf("batch returned %d results, want %d", len(items), len(payload))
+	}
+	links := make([]string, len(items))
+	for i, item := range items {
+		if item.CorrelationID != payload[i]["correlation_id"] || !strings.HasPrefix(item.ShortURL, "http://"+address+"/") {
+			t.Fatalf("unexpected batch item: %+v", item)
+		}
+		links[i] = item.ShortURL
+	}
+	return links
 }
 
 func assertMissingLink(t *testing.T, address, link string) {

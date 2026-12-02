@@ -8,6 +8,7 @@ import (
 
 type Shortener interface {
 	Shorten(url string) (string, error)
+	ShortenBatch(urls []string) ([]string, error)
 	Resolve(id string) (string, error)
 }
 

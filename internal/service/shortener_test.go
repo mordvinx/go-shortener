@@ -11,8 +11,9 @@ import (
 
 type failingRepository struct{ err error }
 
-func (r failingRepository) Save(string, string) error  { return r.err }
-func (r failingRepository) Get(string) (string, error) { return "", r.err }
+func (r failingRepository) SaveBatch([]repository.Link) error { return r.err }
+func (r failingRepository) Save(string, string) error         { return r.err }
+func (r failingRepository) Get(string) (string, error)        { return "", r.err }
 
 func TestShortenerRepositoryErrors(t *testing.T) {
 	want := errors.New("storage unavailable")

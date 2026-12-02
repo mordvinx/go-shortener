@@ -19,13 +19,28 @@ func NewMemory() *Memory {
 	return &Memory{links: make(map[string]string)}
 }
 
+type Link struct {
+	ID  string
+	URL string
+}
+
 func (m *Memory) Save(id, url string) error {
+	return m.SaveBatch([]Link{{ID: id, URL: url}})
+}
+
+func (m *Memory) SaveBatch(links []Link) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, exists := m.links[id]; exists {
-		return fmt.Errorf("save short ID %q: %w", id, ErrAlreadyExists)
+	seen := make(map[string]bool, len(links))
+	for _, link := range links {
+		if _, exists := m.links[link.ID]; exists || seen[link.ID] {
+			return fmt.Errorf("save short ID %q: %w", link.ID, ErrAlreadyExists)
+		}
+		seen[link.ID] = true
 	}
-	m.links[id] = url
+	for _, link := range links {
+		m.links[link.ID] = link.URL
+	}
 	return nil
 }
 
@@ -39,8 +54,10 @@ func (m *Memory) Get(id string) (string, error) {
 	return url, nil
 }
 
-func (m *Memory) remove(id string) {
+func (m *Memory) removeBatch(links []Link) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.links, id)
+	for _, link := range links {
+		delete(m.links, link.ID)
+	}
 }
