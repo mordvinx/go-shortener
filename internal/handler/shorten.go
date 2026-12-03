@@ -1,0 +1,61 @@
+package handler
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+
+	"github.com/mordvinx/go-shortener/internal/middleware"
+	"go.uber.org/zap"
+)
+
+func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, middleware.MaxBodyBytes))
+
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+
+	if len(body) == 0 {
+		http.Error(w, "URL not provided", http.StatusBadRequest)
+		return
+	}
+
+	parsed, err := url.Parse(string(body))
+	if err != nil {
+		http.Error(w, "Invalid URL", http.StatusBadRequest)
+		return
+	}
+
+	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+		http.Error(w, "Expected an absolute HTTP or HTTPS URL", http.StatusBadRequest)
+		return
+	}
+
+	id, err := h.Shortener.Shorten(string(body))
+
+	if err != nil {
+		h.logger().Info("failed to shorten URL", zap.Error(err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+
+	shortURL, err := url.JoinPath(h.Base, id)
+	if err != nil {
+		h.logger().Info("failed to build short URL", zap.Error(err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(http.StatusCreated)
+
+	io.WriteString(w, shortURL)
+}
