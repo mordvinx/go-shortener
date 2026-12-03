@@ -103,8 +103,15 @@ func TestStorageSurvivesRestart(t *testing.T) {
 		address, stop = startStorageServer(t, binaryPath, dir, args, nil)
 		defer stop()
 		assertStoredLink(t, address, link, original)
+		assertDuplicateLink(t, address, original, "http://"+address+link[strings.LastIndex(link, "/"):])
 		for i, short := range batch {
 			assertStoredLink(t, address, short, batchOriginals[i])
+		}
+		for i, short := range createStoredBatch(t, address) {
+			want := "http://" + address + batch[i][strings.LastIndex(batch[i], "/"):]
+			if short != want {
+				t.Fatalf("repeated batch URL=%q, want %q", short, want)
+			}
 		}
 		second := createStoredLink(t, address, "https://example.com/another-postgres-link", true)
 		if linkCounter(t, second) <= linkCounter(t, batch[len(batch)-1]) {
@@ -112,6 +119,42 @@ func TestStorageSurvivesRestart(t *testing.T) {
 		}
 		assertMissingLink(t, address, "unknown-id")
 	})
+}
+
+func assertDuplicateLink(t *testing.T, address, original, want string) {
+	t.Helper()
+	client := &http.Client{Timeout: time.Second}
+	for _, endpoint := range []string{"/", "/api/shorten"} {
+		body, contentType := original, "text/plain"
+		if endpoint != "/" {
+			raw, err := json.Marshal(map[string]string{"url": original})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, contentType = string(raw), "application/json"
+		}
+		resp, err := client.Post("http://"+address+endpoint, contentType, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusConflict || resp.Header.Get("Content-Type") != contentType {
+			t.Fatalf("duplicate %s: status=%d, Content-Type=%q", endpoint, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+		if endpoint == "/" {
+			got, err := io.ReadAll(resp.Body)
+			if err != nil || string(got) != want {
+				t.Fatalf("duplicate plain result=%q, err=%v, want %q", got, err, want)
+			}
+		} else {
+			var got struct {
+				Result string `json:"result"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || got.Result != want {
+				t.Fatalf("duplicate JSON result=%q, err=%v, want %q", got.Result, err, want)
+			}
+		}
+	}
 }
 
 var batchOriginals = [2]string{"https://example.com/batch-a", "https://example.com/batch-b"}

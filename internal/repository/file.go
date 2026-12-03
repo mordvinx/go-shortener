@@ -65,25 +65,27 @@ func (f *File) NextCounter() uint64 {
 }
 
 func (f *File) Save(id, url string) error {
-	return f.SaveBatch([]Link{{ID: id, URL: url}})
+	_, err := f.SaveBatch([]Link{{ID: id, URL: url}})
+	return err
 }
 
-func (f *File) SaveBatch(links []Link) error {
+func (f *File) SaveBatch(links []Link) ([]string, error) {
 	if len(links) == 0 {
-		return nil
+		return nil, nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.memory.SaveBatch(links); err != nil {
-		return fmt.Errorf("save links to file storage: %w", err)
+	ids, err := f.memory.SaveBatch(links)
+	if err != nil {
+		return nil, fmt.Errorf("save links to file storage: %w", err)
 	}
 
 	if err := f.appendRecords(links); err != nil {
 		f.memory.removeBatch(links)
-		return err
+		return nil, err
 	}
 	f.next += uint64(len(links))
-	return nil
+	return ids, nil
 }
 
 func (f *File) appendRecords(links []Link) error {

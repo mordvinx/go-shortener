@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/mordvinx/go-shortener/internal/middleware"
+	"github.com/mordvinx/go-shortener/internal/repository"
 	"go.uber.org/zap"
 )
 
@@ -41,7 +42,12 @@ func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 
 	id, err := h.Shortener.Shorten(string(body))
 
-	if err != nil {
+	status := http.StatusCreated
+	var duplicate *repository.DuplicateURL
+	if errors.As(err, &duplicate) {
+		status = http.StatusConflict
+		id = duplicate.ID
+	} else if err != nil {
 		h.logger().Info("failed to shorten URL", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -55,7 +61,7 @@ func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/plain")
-	w.WriteHeader(http.StatusCreated)
+	w.WriteHeader(status)
 
 	io.WriteString(w, shortURL)
 }
