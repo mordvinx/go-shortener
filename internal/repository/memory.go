@@ -25,23 +25,26 @@ type Link struct {
 }
 
 func (m *Memory) Save(id, url string) error {
-	return m.SaveBatch([]Link{{ID: id, URL: url}})
+	_, err := m.SaveBatch([]Link{{ID: id, URL: url}})
+	return err
 }
 
-func (m *Memory) SaveBatch(links []Link) error {
+func (m *Memory) SaveBatch(links []Link) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	seen := make(map[string]bool, len(links))
 	for _, link := range links {
 		if _, exists := m.links[link.ID]; exists || seen[link.ID] {
-			return fmt.Errorf("save short ID %q: %w", link.ID, ErrAlreadyExists)
+			return nil, fmt.Errorf("save short ID %q: %w", link.ID, ErrAlreadyExists)
 		}
 		seen[link.ID] = true
 	}
-	for _, link := range links {
+	ids := make([]string, len(links))
+	for i, link := range links {
 		m.links[link.ID] = link.URL
+		ids[i] = link.ID
 	}
-	return nil
+	return ids, nil
 }
 
 func (m *Memory) Get(id string) (string, error) {

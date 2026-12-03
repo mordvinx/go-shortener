@@ -9,7 +9,7 @@ import (
 
 type Repository interface {
 	Save(id, url string) error
-	SaveBatch([]repository.Link) error
+	SaveBatch([]repository.Link) ([]string, error)
 	Get(id string) (string, error)
 }
 
@@ -43,16 +43,15 @@ func (s *Shortener) ShortenBatch(urls []string) ([]string, error) {
 	defer s.mu.Unlock()
 
 	links := make([]repository.Link, len(urls))
-	ids := make([]string, len(urls))
 	for i, url := range urls {
 		id, err := generateID(s.counter + uint64(i))
 		if err != nil {
 			return nil, err
 		}
 		links[i] = repository.Link{ID: id, URL: url}
-		ids[i] = id
 	}
-	if err := s.repository.SaveBatch(links); err != nil {
+	ids, err := s.repository.SaveBatch(links)
+	if err != nil {
 		return nil, fmt.Errorf("save shortened URLs: %w", err)
 	}
 	s.counter += uint64(len(links))

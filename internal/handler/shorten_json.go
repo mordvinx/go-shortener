@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	"github.com/mordvinx/go-shortener/internal/middleware"
+	"github.com/mordvinx/go-shortener/internal/repository"
 	"go.uber.org/zap"
 )
 
@@ -41,7 +42,12 @@ func (h *Handler) ShortenJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := h.Shortener.Shorten(request.URL)
-	if err != nil {
+	status := http.StatusCreated
+	var duplicate *repository.DuplicateURL
+	if errors.As(err, &duplicate) {
+		status = http.StatusConflict
+		id = duplicate.ID
+	} else if err != nil {
 		h.logger().Info("failed to shorten URL", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -53,7 +59,7 @@ func (h *Handler) ShortenJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
+	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(shortenResponse{Result: shortURL}); err != nil {
 		h.logger().Info("failed to write JSON response", zap.Error(err))
 	}

@@ -39,32 +39,63 @@ func NewPostgres(ctx context.Context, db *sql.DB) (*Postgres, uint64, error) {
 	return &Postgres{db: db}, counter, nil
 }
 
-const insertLink = "INSERT INTO shortened_urls (short_id, original_url) VALUES ($1, $2)"
+type DuplicateURL struct {
+	ID string
+}
+
+func (e *DuplicateURL) Error() string { return "original URL already shortened" }
+
+type linkQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func insertLink(ctx context.Context, db linkQuerier, link Link) (id string, duplicate bool, err error) {
+	err = db.QueryRowContext(ctx, `INSERT INTO shortened_urls (short_id, original_url)
+		VALUES ($1, $2) ON CONFLICT (original_url) WHERE canonical DO NOTHING
+		RETURNING short_id`, link.ID, link.URL).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = db.QueryRowContext(ctx, "SELECT short_id FROM shortened_urls WHERE original_url = $1 AND canonical", link.URL).Scan(&id)
+		return id, true, err
+	}
+	return id, false, err
+}
 
 func (p *Postgres) Save(id, url string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, err := p.db.ExecContext(ctx, insertLink, id, url)
-	return err
+	existing, duplicate, err := insertLink(ctx, p.db, Link{ID: id, URL: url})
+	if err != nil {
+		return err
+	}
+	if duplicate {
+		return &DuplicateURL{ID: existing}
+	}
+	return nil
 }
 
-func (p *Postgres) SaveBatch(links []Link) error {
+func (p *Postgres) SaveBatch(links []Link) ([]string, error) {
 	if len(links) == 0 {
-		return nil
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
-	for _, link := range links {
-		if _, err := tx.ExecContext(ctx, insertLink, link.ID, link.URL); err != nil {
-			return err
+	ids := make([]string, len(links))
+	for i, link := range links {
+		id, _, err := insertLink(ctx, tx, link)
+		if err != nil {
+			return nil, err
 		}
+		ids[i] = id
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 func (p *Postgres) Get(id string) (string, error) {
