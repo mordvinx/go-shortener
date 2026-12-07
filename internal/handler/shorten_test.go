@@ -21,7 +21,7 @@ type recordingShortener struct {
 	err    error
 }
 
-func (s *recordingShortener) Shorten(string) (string, error) {
+func (s *recordingShortener) Shorten(string, string) (string, error) {
 	s.called = true
 	if s.err != nil {
 		return "", s.err
@@ -29,7 +29,7 @@ func (s *recordingShortener) Shorten(string) (string, error) {
 	return "test-id", nil
 }
 
-func (s *recordingShortener) ShortenBatch([]string) ([]string, error) {
+func (s *recordingShortener) ShortenBatch([]string, string) ([]string, error) {
 	s.called = true
 	return nil, s.err
 }
@@ -37,6 +37,8 @@ func (s *recordingShortener) ShortenBatch([]string) ([]string, error) {
 func (s *recordingShortener) Resolve(string) (string, error) {
 	return "", s.err
 }
+
+func (s *recordingShortener) ListByUser(string) ([]repository.Link, error) { return nil, s.err }
 
 func TestShortenBodyReadError(t *testing.T) {
 	s := &recordingShortener{}

@@ -50,9 +50,9 @@ type linkQuerier interface {
 }
 
 func insertLink(ctx context.Context, db linkQuerier, link Link) (id string, duplicate bool, err error) {
-	err = db.QueryRowContext(ctx, `INSERT INTO shortened_urls (short_id, original_url)
-		VALUES ($1, $2) ON CONFLICT (original_url) WHERE canonical DO NOTHING
-		RETURNING short_id`, link.ID, link.URL).Scan(&id)
+	err = db.QueryRowContext(ctx, `INSERT INTO shortened_urls (short_id, original_url, user_id)
+		VALUES ($1, $2, $3) ON CONFLICT (original_url) WHERE canonical DO NOTHING
+		RETURNING short_id`, link.ID, link.URL, link.UserID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = db.QueryRowContext(ctx, "SELECT short_id FROM shortened_urls WHERE original_url = $1 AND canonical", link.URL).Scan(&id)
 		return id, true, err
@@ -60,10 +60,10 @@ func insertLink(ctx context.Context, db linkQuerier, link Link) (id string, dupl
 	return id, false, err
 }
 
-func (p *Postgres) Save(id, url string) error {
+func (p *Postgres) Save(link Link) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	existing, duplicate, err := insertLink(ctx, p.db, Link{ID: id, URL: url})
+	existing, duplicate, err := insertLink(ctx, p.db, link)
 	if err != nil {
 		return err
 	}
@@ -107,4 +107,24 @@ func (p *Postgres) Get(id string) (string, error) {
 		return "", fmt.Errorf("short ID %q: %w", id, ErrNotFound)
 	}
 	return url, err
+}
+
+func (p *Postgres) ListByUser(userID string) ([]Link, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	rows, err := p.db.QueryContext(ctx, "SELECT short_id, original_url FROM shortened_urls WHERE user_id = $1 ORDER BY sequence", userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var links []Link
+	for rows.Next() {
+		link := Link{UserID: userID}
+		if err := rows.Scan(&link.ID, &link.URL); err != nil {
+			return nil, err
+		}
+		links = append(links, link)
+	}
+	return links, rows.Err()
 }

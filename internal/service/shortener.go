@@ -8,9 +8,10 @@ import (
 )
 
 type Repository interface {
-	Save(id, url string) error
+	Save(repository.Link) error
 	SaveBatch([]repository.Link) ([]string, error)
 	Get(id string) (string, error)
+	ListByUser(userID string) ([]repository.Link, error)
 }
 
 type Shortener struct {
@@ -23,7 +24,7 @@ func NewShortener(repository Repository, initialCounter uint64) *Shortener {
 	return &Shortener{repository: repository, counter: initialCounter}
 }
 
-func (s *Shortener) Shorten(url string) (string, error) {
+func (s *Shortener) Shorten(url, userID string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -31,14 +32,14 @@ func (s *Shortener) Shorten(url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := s.repository.Save(id, url); err != nil {
+	if err := s.repository.Save(repository.Link{ID: id, URL: url, UserID: userID}); err != nil {
 		return "", fmt.Errorf("save shortened URL: %w", err)
 	}
 	s.counter++
 	return id, nil
 }
 
-func (s *Shortener) ShortenBatch(urls []string) ([]string, error) {
+func (s *Shortener) ShortenBatch(urls []string, userID string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -48,7 +49,7 @@ func (s *Shortener) ShortenBatch(urls []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		links[i] = repository.Link{ID: id, URL: url}
+		links[i] = repository.Link{ID: id, URL: url, UserID: userID}
 	}
 	ids, err := s.repository.SaveBatch(links)
 	if err != nil {
@@ -60,4 +61,8 @@ func (s *Shortener) ShortenBatch(urls []string) ([]string, error) {
 
 func (s *Shortener) Resolve(short string) (string, error) {
 	return s.repository.Get(short)
+}
+
+func (s *Shortener) ListByUser(userID string) ([]repository.Link, error) {
+	return s.repository.ListByUser(userID)
 }

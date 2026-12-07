@@ -15,6 +15,7 @@ type fileRecord struct {
 	UUID        string `json:"uuid"`
 	ShortURL    string `json:"short_url"`
 	OriginalURL string `json:"original_url"`
+	UserID      string `json:"user_id,omitempty"`
 }
 
 type File struct {
@@ -46,7 +47,7 @@ func NewFile(path string) (*File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse storage sequence: %w", err)
 		}
-		if err := f.memory.Save(record.ShortURL, record.OriginalURL); err != nil {
+		if err := f.memory.Save(Link{ID: record.ShortURL, URL: record.OriginalURL, UserID: record.UserID}); err != nil {
 			return nil, fmt.Errorf("restore link from storage: %w", err)
 		}
 		if number > f.next {
@@ -64,8 +65,8 @@ func (f *File) NextCounter() uint64 {
 	return f.next
 }
 
-func (f *File) Save(id, url string) error {
-	_, err := f.SaveBatch([]Link{{ID: id, URL: url}})
+func (f *File) Save(link Link) error {
+	_, err := f.SaveBatch([]Link{link})
 	return err
 }
 
@@ -92,7 +93,7 @@ func (f *File) appendRecords(links []Link) error {
 	var data bytes.Buffer
 	encoder := json.NewEncoder(&data)
 	for i, link := range links {
-		record := fileRecord{UUID: strconv.FormatUint(f.next+uint64(i)+1, 10), ShortURL: link.ID, OriginalURL: link.URL}
+		record := fileRecord{UUID: strconv.FormatUint(f.next+uint64(i)+1, 10), ShortURL: link.ID, OriginalURL: link.URL, UserID: link.UserID}
 		if err := encoder.Encode(record); err != nil {
 			return fmt.Errorf("encode storage record: %w", err)
 		}
@@ -117,4 +118,10 @@ func (f *File) Get(id string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.memory.Get(id)
+}
+
+func (f *File) ListByUser(userID string) ([]Link, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.memory.ListByUser(userID)
 }

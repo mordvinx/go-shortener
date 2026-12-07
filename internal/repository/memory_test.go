@@ -10,11 +10,11 @@ import (
 func TestMemoryDuplicateID(t *testing.T) {
 	store := NewMemory()
 	const original = "https://example.com/original"
-	if err := store.Save("id", original); err != nil {
+	if err := store.Save(Link{ID: "id", URL: original}); err != nil {
 		t.Fatal(err)
 	}
 	for _, url := range []string{original, "https://example.com/replacement"} {
-		if err := store.Save("id", url); !errors.Is(err, ErrAlreadyExists) {
+		if err := store.Save(Link{ID: "id", URL: url}); !errors.Is(err, ErrAlreadyExists) {
 			t.Errorf("Save returned %v, want ErrAlreadyExists", err)
 		}
 	}
@@ -33,7 +33,7 @@ func TestMemoryConcurrentDuplicateID(t *testing.T) {
 		go func(i int) {
 			defer workers.Done()
 			url := fmt.Sprintf("https://example.com/%d", i)
-			err := store.Save("same-id", url)
+			err := store.Save(Link{ID: "same-id", URL: url})
 			if err == nil {
 				winners <- url
 			} else if !errors.Is(err, ErrAlreadyExists) {
@@ -61,7 +61,7 @@ func TestMemory(t *testing.T) {
 		"first":  "https://example.com/first",
 		"second": "https://example.com/second",
 	} {
-		if err := store.Save(id, original); err != nil {
+		if err := store.Save(Link{ID: id, URL: original}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := store.Get(id)

@@ -40,7 +40,7 @@ func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := h.Shortener.Shorten(string(body))
+	id, err := h.Shortener.Shorten(string(body), userFrom(r).id)
 
 	status := http.StatusCreated
 	var duplicate *repository.DuplicateURL

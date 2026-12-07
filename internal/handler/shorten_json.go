@@ -41,7 +41,7 @@ func (h *Handler) ShortenJSON(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expected an absolute HTTP or HTTPS URL", http.StatusBadRequest)
 		return
 	}
-	id, err := h.Shortener.Shorten(request.URL)
+	id, err := h.Shortener.Shorten(request.URL, userFrom(r).id)
 	status := http.StatusCreated
 	var duplicate *repository.DuplicateURL
 	if errors.As(err, &duplicate) {

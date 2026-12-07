@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -25,7 +26,7 @@ func main() {
 
 	cfg := config.GetConfig()
 
-	h := handler.Handler{Logger: logger, Base: cfg.Shortener.BaseURL}
+	h := handler.Handler{Logger: logger, Base: cfg.Shortener.BaseURL, AuthKey: []byte(os.Getenv("AUTH_SECRET"))}
 	var store service.Repository
 	var counter uint64
 

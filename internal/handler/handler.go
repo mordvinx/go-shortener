@@ -3,13 +3,15 @@ package handler
 import (
 	"context"
 
+	"github.com/mordvinx/go-shortener/internal/repository"
 	"go.uber.org/zap"
 )
 
 type Shortener interface {
-	Shorten(url string) (string, error)
-	ShortenBatch(urls []string) ([]string, error)
+	Shorten(url, userID string) (string, error)
+	ShortenBatch(urls []string, userID string) ([]string, error)
 	Resolve(id string) (string, error)
+	ListByUser(userID string) ([]repository.Link, error)
 }
 
 type Handler struct {
@@ -17,6 +19,7 @@ type Handler struct {
 	Base      string
 	Shortener Shortener
 	PingDB    func(context.Context) error
+	AuthKey   []byte
 }
 
 func (h *Handler) logger() *zap.Logger {
