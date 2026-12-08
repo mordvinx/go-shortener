@@ -3,6 +3,10 @@ package config
 import "os"
 
 func parseEnv(cfg *Config) {
+	if dsn := os.Getenv("DATABASE_DSN"); dsn != "" {
+		cfg.Storage.DatabaseDSN = dsn
+	}
+
 	if path, ok := os.LookupEnv("FILE_STORAGE_PATH"); ok && path != "" {
 		cfg.Storage.FilePath = path
 	}

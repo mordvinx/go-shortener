@@ -81,7 +81,7 @@ func TestEnvironmentPriority(t *testing.T) {
 			cmd := exec.CommandContext(ctx, binary, args...)
 			cmd.Dir = t.TempDir()
 			for _, item := range os.Environ() {
-				if !strings.HasPrefix(item, "SERVER_ADDRESS=") && !strings.HasPrefix(item, "BASE_URL=") && !strings.HasPrefix(item, "FILE_STORAGE_PATH=") {
+				if !strings.HasPrefix(item, "SERVER_ADDRESS=") && !strings.HasPrefix(item, "BASE_URL=") && !strings.HasPrefix(item, "FILE_STORAGE_PATH=") && !strings.HasPrefix(item, "DATABASE_DSN=") {
 					cmd.Env = append(cmd.Env, item)
 				}
 			}

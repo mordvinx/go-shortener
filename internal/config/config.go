@@ -11,7 +11,8 @@ type ShortenerConfig struct {
 }
 
 type StorageConfig struct {
-	FilePath string
+	FilePath    string
+	DatabaseDSN string
 }
 
 type Config struct {
@@ -31,7 +32,8 @@ func parseFlags() *Config {
 
 	flag.StringVar(&parsedOptions.Server.Address, "a", ":8080", "Укажите адрес запуска HTTP-сервера (например, localhost:8888)")
 	flag.StringVar(&parsedOptions.Shortener.BaseURL, "b", "http://localhost:8080/", "Укажите базовый URL для сокращенных ссылок")
-	flag.StringVar(&parsedOptions.Storage.FilePath, "f", "shortener.json", "Путь к JSON-файлу со ссылками")
+	flag.StringVar(&parsedOptions.Storage.FilePath, "f", "", "Путь к JSON-файлу со ссылками")
+	flag.StringVar(&parsedOptions.Storage.DatabaseDSN, "d", "", "Строка подключения к PostgreSQL")
 	flag.Parse()
 
 	return parsedOptions
