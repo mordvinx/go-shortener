@@ -1,9 +1,11 @@
 package main
 
 import (
+	"database/sql"
 	"log"
 	"net/http"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.uber.org/zap"
 
 	"github.com/mordvinx/go-shortener/internal/config"
@@ -30,6 +32,15 @@ func main() {
 		Logger:    logger,
 		Base:      cfg.Shortener.BaseURL,
 		Shortener: service.NewShortener(store, store.NextCounter()),
+	}
+
+	if cfg.Storage.DatabaseDSN != "" {
+		db, err := sql.Open("pgx", cfg.Storage.DatabaseDSN)
+		if err != nil {
+			logger.Fatal("configure database", zap.Error(err))
+		}
+		defer db.Close()
+		h.PingDB = db.PingContext
 	}
 
 	if err := http.ListenAndServe(cfg.Server.Address, h.Router()); err != nil {
