@@ -7,9 +7,9 @@ import (
 )
 
 type Shortener interface {
-	Shorten(url string) (string, error)
-	ShortenBatch(urls []string) ([]string, error)
-	Resolve(id string) (string, error)
+	Shorten(ctx context.Context, url string) (string, error)
+	ShortenBatch(ctx context.Context, urls []string) ([]string, error)
+	Resolve(ctx context.Context, id string) (string, error)
 }
 
 type Handler struct {

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -21,7 +22,7 @@ type recordingShortener struct {
 	err    error
 }
 
-func (s *recordingShortener) Shorten(string) (string, error) {
+func (s *recordingShortener) Shorten(context.Context, string) (string, error) {
 	s.called = true
 	if s.err != nil {
 		return "", s.err
@@ -29,12 +30,12 @@ func (s *recordingShortener) Shorten(string) (string, error) {
 	return "test-id", nil
 }
 
-func (s *recordingShortener) ShortenBatch([]string) ([]string, error) {
+func (s *recordingShortener) ShortenBatch(context.Context, []string) ([]string, error) {
 	s.called = true
 	return nil, s.err
 }
 
-func (s *recordingShortener) Resolve(string) (string, error) {
+func (s *recordingShortener) Resolve(context.Context, string) (string, error) {
 	return "", s.err
 }
 
@@ -81,8 +82,34 @@ func TestShortenServiceError(t *testing.T) {
 		t.Errorf("got body %q, want %q", got, want)
 	}
 	entries := logs.All()
-	if len(entries) != 1 || entries[0].ContextMap()["error"] != serviceErr.Error() {
+	if len(entries) != 1 || entries[0].Level != zap.ErrorLevel || entries[0].ContextMap()["error"] != serviceErr.Error() {
 		t.Errorf("missing service error in logs: %v", entries)
+	}
+}
+
+func TestShortenersHonorCanceledRequest(t *testing.T) {
+	h := &Handler{Base: "http://localhost:8080", Shortener: service.NewShortener(repository.NewMemory(), 0)}
+	router := h.Router()
+	for _, tt := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/", "https://example.com/"},
+		{http.MethodPost, "/api/shorten", `{"url":"https://example.com/"}`},
+		{http.MethodPost, "/api/shorten/batch", `[{"correlation_id":"1","original_url":"https://example.com/"}]`},
+		{http.MethodGet, "/unknown", ""},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			req := httptest.NewRequestWithContext(ctx, tt.method, tt.path, strings.NewReader(tt.body))
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("status=%d, want 500 for canceled request", w.Code)
+			}
+		})
 	}
 }
 
@@ -175,7 +202,7 @@ func TestShorten(t *testing.T) {
 				t.Fatalf("Server responded with empty id")
 			}
 
-			gotURL, errR := h.Shortener.Resolve(id)
+			gotURL, errR := h.Shortener.Resolve(t.Context(), id)
 
 			if errR != nil {
 				t.Fatalf("Can not resolve shortened id %q", id)

@@ -3,7 +3,7 @@ package config
 import "os"
 
 func parseEnv(cfg *Config) {
-	if dsn := os.Getenv("DATABASE_DSN"); dsn != "" {
+	if dsn, ok := os.LookupEnv("DATABASE_DSN"); ok && dsn != "" {
 		cfg.Storage.DatabaseDSN = dsn
 	}
 

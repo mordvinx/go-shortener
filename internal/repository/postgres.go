@@ -60,8 +60,8 @@ func insertLink(ctx context.Context, db linkQuerier, link Link) (id string, dupl
 	return id, false, err
 }
 
-func (p *Postgres) Save(id, url string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+func (p *Postgres) Save(ctx context.Context, id, url string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	existing, duplicate, err := insertLink(ctx, p.db, Link{ID: id, URL: url})
 	if err != nil {
@@ -73,11 +73,11 @@ func (p *Postgres) Save(id, url string) error {
 	return nil
 }
 
-func (p *Postgres) SaveBatch(links []Link) ([]string, error) {
+func (p *Postgres) SaveBatch(ctx context.Context, links []Link) ([]string, error) {
 	if len(links) == 0 {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -98,8 +98,8 @@ func (p *Postgres) SaveBatch(links []Link) ([]string, error) {
 	return ids, nil
 }
 
-func (p *Postgres) Get(id string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+func (p *Postgres) Get(ctx context.Context, id string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var url string
 	err := p.db.QueryRowContext(ctx, "SELECT original_url FROM shortened_urls WHERE short_id = $1", id).Scan(&url)

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -11,17 +12,19 @@ import (
 
 type failingRepository struct{ err error }
 
-func (r failingRepository) SaveBatch([]repository.Link) ([]string, error) { return nil, r.err }
-func (r failingRepository) Save(string, string) error                     { return r.err }
-func (r failingRepository) Get(string) (string, error)                    { return "", r.err }
+func (r failingRepository) SaveBatch(context.Context, []repository.Link) ([]string, error) {
+	return nil, r.err
+}
+func (r failingRepository) Save(context.Context, string, string) error  { return r.err }
+func (r failingRepository) Get(context.Context, string) (string, error) { return "", r.err }
 
 func TestShortenerRepositoryErrors(t *testing.T) {
 	want := errors.New("storage unavailable")
 	s := NewShortener(failingRepository{err: want}, 0)
-	if id, err := s.Shorten("https://example.com/"); id != "" || !errors.Is(err, want) {
+	if id, err := s.Shorten(t.Context(), "https://example.com/"); id != "" || !errors.Is(err, want) {
 		t.Errorf("Shorten returned (%q, %v), want empty ID and storage error", id, err)
 	}
-	if url, err := s.Resolve("unknown"); url != "" || !errors.Is(err, want) {
+	if url, err := s.Resolve(t.Context(), "unknown"); url != "" || !errors.Is(err, want) {
 		t.Errorf("Resolve returned (%q, %v), want empty URL and storage error", url, err)
 	}
 }
@@ -36,13 +39,13 @@ func TestShortenerConcurrentRoundTrip(t *testing.T) {
 		go func(i int) {
 			defer workers.Done()
 			original := fmt.Sprintf("https://example.com/%d", i)
-			id, err := s.Shorten(original)
+			id, err := s.Shorten(t.Context(), original)
 			if err != nil {
 				t.Errorf("Shorten: %v", err)
 				return
 			}
 			ids <- id
-			got, err := s.Resolve(id)
+			got, err := s.Resolve(t.Context(), id)
 			if err != nil || got != original {
 				t.Errorf("Resolve(%q) = (%q, %v), want %q", id, got, err, original)
 			}

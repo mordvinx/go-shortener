@@ -16,7 +16,7 @@ func TestPing(t *testing.T) {
 	}{
 		{"database available", func(context.Context) error { return nil }, http.StatusOK},
 		{"database unavailable", func(context.Context) error { return errors.New("connection refused") }, http.StatusInternalServerError},
-		{"database not configured", nil, http.StatusInternalServerError},
+		{"local storage", nil, http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

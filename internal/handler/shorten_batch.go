@@ -29,6 +29,7 @@ func (h *Handler) ShortenBatch(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
 			return
 		}
+		h.logger().Error("failed to read request body", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
@@ -50,13 +51,13 @@ func (h *Handler) ShortenBatch(w http.ResponseWriter, r *http.Request) {
 
 	base, err := url.Parse(h.Base)
 	if err != nil {
-		h.logger().Info("failed to parse base URL", zap.Error(err))
+		h.logger().Error("failed to parse base URL", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	ids, err := h.Shortener.ShortenBatch(urls)
+	ids, err := h.Shortener.ShortenBatch(r.Context(), urls)
 	if err != nil {
-		h.logger().Info("failed to shorten URLs", zap.Error(err))
+		h.logger().Error("failed to shorten URLs", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
@@ -68,6 +69,6 @@ func (h *Handler) ShortenBatch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	if err := json.NewEncoder(w).Encode(response); err != nil {
-		h.logger().Info("failed to write JSON response", zap.Error(err))
+		h.logger().Error("failed to write JSON response", zap.Error(err))
 	}
 }

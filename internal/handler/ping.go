@@ -10,7 +10,7 @@ import (
 
 func (h *Handler) Ping(w http.ResponseWriter, r *http.Request) {
 	if h.PingDB == nil {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 

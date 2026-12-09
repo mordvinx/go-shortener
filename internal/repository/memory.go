@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -24,14 +25,17 @@ type Link struct {
 	URL string
 }
 
-func (m *Memory) Save(id, url string) error {
-	_, err := m.SaveBatch([]Link{{ID: id, URL: url}})
+func (m *Memory) Save(ctx context.Context, id, url string) error {
+	_, err := m.SaveBatch(ctx, []Link{{ID: id, URL: url}})
 	return err
 }
 
-func (m *Memory) SaveBatch(links []Link) ([]string, error) {
+func (m *Memory) SaveBatch(ctx context.Context, links []Link) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	seen := make(map[string]bool, len(links))
 	for _, link := range links {
 		if _, exists := m.links[link.ID]; exists || seen[link.ID] {
@@ -47,9 +51,12 @@ func (m *Memory) SaveBatch(links []Link) ([]string, error) {
 	return ids, nil
 }
 
-func (m *Memory) Get(id string) (string, error) {
+func (m *Memory) Get(ctx context.Context, id string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	url, ok := m.links[id]
 	if !ok {
 		return "", fmt.Errorf("short ID %q: %w", id, ErrNotFound)

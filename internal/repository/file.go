@@ -2,6 +2,7 @@ package repository
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,7 +47,7 @@ func NewFile(path string) (*File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse storage sequence: %w", err)
 		}
-		if err := f.memory.Save(record.ShortURL, record.OriginalURL); err != nil {
+		if err := f.memory.Save(context.Background(), record.ShortURL, record.OriginalURL); err != nil {
 			return nil, fmt.Errorf("restore link from storage: %w", err)
 		}
 		if number > f.next {
@@ -64,18 +65,18 @@ func (f *File) NextCounter() uint64 {
 	return f.next
 }
 
-func (f *File) Save(id, url string) error {
-	_, err := f.SaveBatch([]Link{{ID: id, URL: url}})
+func (f *File) Save(ctx context.Context, id, url string) error {
+	_, err := f.SaveBatch(ctx, []Link{{ID: id, URL: url}})
 	return err
 }
 
-func (f *File) SaveBatch(links []Link) ([]string, error) {
+func (f *File) SaveBatch(ctx context.Context, links []Link) ([]string, error) {
 	if len(links) == 0 {
 		return nil, nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	ids, err := f.memory.SaveBatch(links)
+	ids, err := f.memory.SaveBatch(ctx, links)
 	if err != nil {
 		return nil, fmt.Errorf("save links to file storage: %w", err)
 	}
@@ -113,8 +114,8 @@ func (f *File) appendRecords(links []Link) error {
 	return nil
 }
 
-func (f *File) Get(id string) (string, error) {
+func (f *File) Get(ctx context.Context, id string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.memory.Get(id)
+	return f.memory.Get(ctx, id)
 }

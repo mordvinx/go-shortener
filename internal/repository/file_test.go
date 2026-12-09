@@ -15,13 +15,13 @@ func TestFileRestoreAndDuplicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save("first", "https://example.com/first"); err != nil {
+	if err := store.Save(t.Context(), "first", "https://example.com/first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save("second", "https://example.com/second"); err != nil {
+	if err := store.Save(t.Context(), "second", "https://example.com/second"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save("first", "https://wrong.example"); !errors.Is(err, ErrAlreadyExists) {
+	if err := store.Save(t.Context(), "first", "https://wrong.example"); !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("duplicate error=%v", err)
 	}
 	restored, err := NewFile(path)
@@ -29,14 +29,14 @@ func TestFileRestoreAndDuplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"first", "second"} {
-		if got, err := restored.Get(id); err != nil || got != "https://example.com/"+id {
+		if got, err := restored.Get(t.Context(), id); err != nil || got != "https://example.com/"+id {
 			t.Errorf("Get(%q)=(%q,%v)", id, got, err)
 		}
 	}
 	if restored.NextCounter() != 2 {
 		t.Errorf("next counter=%d", restored.NextCounter())
 	}
-	if _, err := restored.Get("unknown"); err == nil {
+	if _, err := restored.Get(t.Context(), "unknown"); err == nil {
 		t.Error("missing ID should return error")
 	}
 }
@@ -56,7 +56,7 @@ func TestFileRestoreMaximumSequence(t *testing.T) {
 	if store.NextCounter() != 12 {
 		t.Fatalf("counter=%d, want 12", store.NextCounter())
 	}
-	if err := store.Save("c", "https://example.com/c"); err != nil {
+	if err := store.Save(t.Context(), "c", "https://example.com/c"); err != nil {
 		t.Fatal(err)
 	}
 	restored, err := NewFile(path)
@@ -108,10 +108,10 @@ func TestFileWriteError(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save("new", "https://example.com/new"); err == nil {
+	if err := store.Save(t.Context(), "new", "https://example.com/new"); err == nil {
 		t.Fatal("expected write error")
 	}
-	if _, err := store.Get("new"); err == nil {
+	if _, err := store.Get(t.Context(), "new"); err == nil {
 		t.Error("failed save became visible")
 	}
 	if store.NextCounter() != 0 {
@@ -120,14 +120,14 @@ func TestFileWriteError(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save("new", "https://example.com/new"); err != nil {
+	if err := store.Save(t.Context(), "new", "https://example.com/new"); err != nil {
 		t.Fatalf("retry save: %v", err)
 	}
 	restored, err := NewFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := restored.Get("new"); err != nil || got != "https://example.com/new" {
+	if got, err := restored.Get(t.Context(), "new"); err != nil || got != "https://example.com/new" {
 		t.Fatalf("restored link = %q, %v", got, err)
 	}
 	if restored.NextCounter() != 1 {
@@ -152,7 +152,7 @@ func TestFileAppendsJSONL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save("second", "https://example.com/second"); err != nil {
+	if err := store.Save(t.Context(), "second", "https://example.com/second"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)

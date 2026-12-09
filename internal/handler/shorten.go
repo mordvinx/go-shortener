@@ -7,7 +7,7 @@ import (
 	"net/url"
 
 	"github.com/mordvinx/go-shortener/internal/middleware"
-	"github.com/mordvinx/go-shortener/internal/repository"
+	"github.com/mordvinx/go-shortener/internal/service"
 	"go.uber.org/zap"
 )
 
@@ -20,6 +20,7 @@ func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
 			return
 		}
+		h.logger().Error("failed to read request body", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
@@ -40,22 +41,22 @@ func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := h.Shortener.Shorten(string(body))
+	id, err := h.Shortener.Shorten(r.Context(), string(body))
 
 	status := http.StatusCreated
-	var duplicate *repository.DuplicateURL
+	var duplicate *service.DuplicateURL
 	if errors.As(err, &duplicate) {
 		status = http.StatusConflict
 		id = duplicate.ID
 	} else if err != nil {
-		h.logger().Info("failed to shorten URL", zap.Error(err))
+		h.logger().Error("failed to shorten URL", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
 
 	shortURL, err := url.JoinPath(h.Base, id)
 	if err != nil {
-		h.logger().Info("failed to build short URL", zap.Error(err))
+		h.logger().Error("failed to build short URL", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}

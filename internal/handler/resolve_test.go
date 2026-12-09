@@ -25,7 +25,7 @@ func TestResolve(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := repository.NewMemory()
-			if err := store.Save("known", originalURL); err != nil {
+			if err := store.Save(t.Context(), "known", originalURL); err != nil {
 				t.Fatal(err)
 			}
 			h := &Handler{Shortener: service.NewShortener(store, 0)}
