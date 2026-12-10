@@ -24,7 +24,7 @@ func TestStorageSurvivesRestart(t *testing.T) {
 	if output, err := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", binaryPath, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
-	for _, mode := range []string{"default", "flag", "environment", "environment overrides flag", "empty environment preserves flag", "empty environment preserves default"} {
+	for _, mode := range []string{"flag", "environment", "environment overrides flag", "empty environment preserves flag"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "shortener.json")
@@ -33,8 +33,6 @@ func TestStorageSurvivesRestart(t *testing.T) {
 			case "empty environment preserves flag":
 				path = filepath.Join(dir, "flag.json")
 				args = []string{"-f", path}
-				env = []string{"FILE_STORAGE_PATH="}
-			case "empty environment preserves default":
 				env = []string{"FILE_STORAGE_PATH="}
 			case "flag":
 				path = filepath.Join(dir, "flag.json")
@@ -50,10 +48,14 @@ func TestStorageSurvivesRestart(t *testing.T) {
 			address, stop := startStorageServer(t, binaryPath, dir, args, env)
 			first := createStoredLink(t, address, "https://example.com/first", false)
 			firstCounter := linkCounter(t, first)
+			batch := createStoredBatch(t, address)
 			stop()
 			// Explicitly reopen the expected file, proving which path was selected.
 			address, stop = startStorageServer(t, binaryPath, dir, []string{"-f", path}, nil)
 			assertStoredLink(t, address, first, "https://example.com/first")
+			for i, link := range batch {
+				assertStoredLink(t, address, link, batchOriginals[i])
+			}
 			second := createStoredLink(t, address, "https://example.com/second", true)
 			if got := linkCounter(t, second); got <= firstCounter {
 				t.Fatalf("counter did not advance: %d <= %d", got, firstCounter)
@@ -65,6 +67,154 @@ func TestStorageSurvivesRestart(t *testing.T) {
 			assertStoredLink(t, address, second, "https://example.com/second")
 		})
 	}
+	t.Run("memory without configured storage", func(t *testing.T) {
+		dir := t.TempDir()
+		address, stop := startStorageServer(t, binaryPath, dir, nil, nil)
+		const original = "https://example.com/in-memory"
+		link := createStoredLink(t, address, original, false)
+		assertStoredLink(t, address, link, original)
+		batch := createStoredBatch(t, address)
+		for i, short := range batch {
+			assertStoredLink(t, address, short, batchOriginals[i])
+		}
+		stop()
+
+		address, stop = startStorageServer(t, binaryPath, dir, nil, nil)
+		defer stop()
+		assertMissingLink(t, address, link)
+		if _, err := os.Stat(filepath.Join(dir, "shortener.json")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected default storage file: %v", err)
+		}
+	})
+	t.Run("postgres takes precedence and persists", func(t *testing.T) {
+		dsn := os.Getenv("SHORTENER_TEST_DATABASE_DSN")
+		if dsn == "" {
+			t.Skip("set SHORTENER_TEST_DATABASE_DSN to an empty test database")
+		}
+		dir := t.TempDir()
+		// A directory is an invalid file path. Startup succeeds only if PostgreSQL takes precedence.
+		args := []string{"-d", dsn, "-f", dir}
+		address, stop := startStorageServer(t, binaryPath, dir, args, nil)
+		const original = "https://example.com/in-postgres"
+		link := createStoredLink(t, address, original, false)
+		batch := createStoredBatch(t, address)
+		stop()
+
+		address, stop = startStorageServer(t, binaryPath, dir, args, nil)
+		defer stop()
+		assertStoredLink(t, address, link, original)
+		assertDuplicateLink(t, address, original, "http://"+address+link[strings.LastIndex(link, "/"):])
+		for i, short := range batch {
+			assertStoredLink(t, address, short, batchOriginals[i])
+		}
+		for i, short := range createStoredBatch(t, address) {
+			want := "http://" + address + batch[i][strings.LastIndex(batch[i], "/"):]
+			if short != want {
+				t.Fatalf("repeated batch URL=%q, want %q", short, want)
+			}
+		}
+		second := createStoredLink(t, address, "https://example.com/another-postgres-link", true)
+		if linkCounter(t, second) <= linkCounter(t, batch[len(batch)-1]) {
+			t.Fatal("counter did not advance after restart")
+		}
+		assertMissingLink(t, address, "unknown-id")
+	})
+}
+
+func assertDuplicateLink(t *testing.T, address, original, want string) {
+	t.Helper()
+	client := &http.Client{Timeout: time.Second}
+	for _, endpoint := range []string{"/", "/api/shorten"} {
+		body, contentType := original, "text/plain"
+		if endpoint != "/" {
+			raw, err := json.Marshal(map[string]string{"url": original})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, contentType = string(raw), "application/json"
+		}
+		resp, err := client.Post("http://"+address+endpoint, contentType, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusConflict || resp.Header.Get("Content-Type") != contentType {
+			t.Fatalf("duplicate %s: status=%d, Content-Type=%q", endpoint, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+		if endpoint == "/" {
+			got, err := io.ReadAll(resp.Body)
+			if err != nil || string(got) != want {
+				t.Fatalf("duplicate plain result=%q, err=%v, want %q", got, err, want)
+			}
+		} else {
+			var got struct {
+				Result string `json:"result"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || got.Result != want {
+				t.Fatalf("duplicate JSON result=%q, err=%v, want %q", got.Result, err, want)
+			}
+		}
+	}
+}
+
+var batchOriginals = [2]string{"https://example.com/batch-a", "https://example.com/batch-b"}
+
+func createStoredBatch(t *testing.T, address string) []string {
+	t.Helper()
+	payload := []map[string]string{
+		{"correlation_id": "a", "original_url": batchOriginals[0]},
+		{"correlation_id": "b", "original_url": batchOriginals[1]},
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: time.Second}
+	response, err := client.Post("http://"+address+"/api/shorten/batch", "application/json", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusCreated || response.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("batch: status=%d, Content-Type=%q", response.StatusCode, response.Header.Get("Content-Type"))
+	}
+	var items []struct {
+		CorrelationID string `json:"correlation_id"`
+		ShortURL      string `json:"short_url"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != len(payload) {
+		t.Fatalf("batch returned %d results, want %d", len(items), len(payload))
+	}
+	links := make([]string, len(items))
+	for i, item := range items {
+		if item.CorrelationID != payload[i]["correlation_id"] || !strings.HasPrefix(item.ShortURL, "http://"+address+"/") {
+			t.Fatalf("unexpected batch item: %+v", item)
+		}
+		links[i] = item.ShortURL
+	}
+	return links
+}
+
+func assertMissingLink(t *testing.T, address, link string) {
+	t.Helper()
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	response, err := client.Get("http://" + address + "/" + strings.TrimPrefix(u.Path, "/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing link status=%d, want 404", response.StatusCode)
+	}
 }
 
 func startStorageServer(t *testing.T, binaryPath, dir string, args, env []string) (string, func()) {
@@ -74,7 +224,7 @@ func startStorageServer(t *testing.T, binaryPath, dir string, args, env []string
 	cmd := exec.CommandContext(ctx, binaryPath, append([]string{"-a", address, "-b", "http://" + address}, args...)...)
 	cmd.Dir = dir
 	for _, item := range os.Environ() {
-		if !strings.HasPrefix(item, "SERVER_ADDRESS=") && !strings.HasPrefix(item, "BASE_URL=") && !strings.HasPrefix(item, "FILE_STORAGE_PATH=") {
+		if !strings.HasPrefix(item, "SERVER_ADDRESS=") && !strings.HasPrefix(item, "BASE_URL=") && !strings.HasPrefix(item, "FILE_STORAGE_PATH=") && !strings.HasPrefix(item, "DATABASE_DSN=") {
 			cmd.Env = append(cmd.Env, item)
 		}
 	}

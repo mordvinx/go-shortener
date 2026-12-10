@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/mordvinx/go-shortener/internal/middleware"
+	"github.com/mordvinx/go-shortener/internal/repository"
+	"github.com/mordvinx/go-shortener/internal/service"
 )
 
 func TestRequestBodyLimit(t *testing.T) {
@@ -17,11 +19,13 @@ func TestRequestBodyLimit(t *testing.T) {
 		for _, compressed := range []bool{false, true} {
 			for _, extra := range []int{0, 1} {
 				t.Run(fmt.Sprintf("%s/gzip=%t/extra=%d", path, compressed, extra), func(t *testing.T) {
-					prefix, suffix := "https://example.com/", ""
+					prefix := "https://example.com/"
+					padding := "a"
 					if path == "/api/shorten" {
-						prefix, suffix = `{"url":"`+prefix, `"}`
+						prefix = `{"url":"` + prefix + `"}`
+						padding = " "
 					}
-					body := []byte(prefix + strings.Repeat("a", int(middleware.MaxBodyBytes)+extra-len(prefix)-len(suffix)) + suffix)
+					body := []byte(prefix + strings.Repeat(padding, int(middleware.MaxBodyBytes)+extra-len(prefix)))
 					if compressed {
 						var encoded bytes.Buffer
 						writer := gzip.NewWriter(&encoded)
@@ -44,15 +48,50 @@ func TestRequestBodyLimit(t *testing.T) {
 					want := http.StatusCreated
 					if extra > 0 {
 						want = http.StatusRequestEntityTooLarge
+					} else if path == "/" {
+						want = http.StatusBadRequest
 					}
 					if response.Code != want {
 						t.Fatalf("status=%d, want %d", response.Code, want)
 					}
-					if shortener.called != (extra == 0) {
+					if shortener.called != (want == http.StatusCreated) {
 						t.Fatalf("Shorten called=%t", shortener.called)
 					}
 				})
 			}
 		}
+	}
+}
+
+func TestOriginalURLLengthLimit(t *testing.T) {
+	const prefix = "https://example.com/"
+	atLimit := prefix + strings.Repeat("é", (2048-len(prefix))/2)
+	atLimit += strings.Repeat("a", 2048-len(atLimit))
+	for _, endpoint := range []struct {
+		path   string
+		format string
+	}{
+		{"/", "%s"},
+		{"/api/shorten", `{"url":"%s"}`},
+		{"/api/shorten/batch", `[{"correlation_id":"1","original_url":"%s"}]`},
+	} {
+		t.Run(endpoint.path, func(t *testing.T) {
+			h := &Handler{Base: "http://localhost:8080", Shortener: service.NewShortener(repository.NewMemory(), 0)}
+			router := h.Router()
+			for _, tc := range []struct {
+				url    string
+				status int
+			}{
+				{atLimit, http.StatusCreated},
+				{atLimit + "a", http.StatusBadRequest},
+			} {
+				req := httptest.NewRequest(http.MethodPost, endpoint.path, strings.NewReader(fmt.Sprintf(endpoint.format, tc.url)))
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, req)
+				if response.Code != tc.status {
+					t.Errorf("URL of %d bytes: status=%d, want %d", len(tc.url), response.Code, tc.status)
+				}
+			}
+		})
 	}
 }

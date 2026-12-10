@@ -10,15 +10,15 @@ import (
 func TestMemoryDuplicateID(t *testing.T) {
 	store := NewMemory()
 	const original = "https://example.com/original"
-	if err := store.Save("id", original); err != nil {
+	if err := store.Save(t.Context(), "id", original); err != nil {
 		t.Fatal(err)
 	}
 	for _, url := range []string{original, "https://example.com/replacement"} {
-		if err := store.Save("id", url); !errors.Is(err, ErrAlreadyExists) {
+		if err := store.Save(t.Context(), "id", url); !errors.Is(err, ErrAlreadyExists) {
 			t.Errorf("Save returned %v, want ErrAlreadyExists", err)
 		}
 	}
-	if got, err := store.Get("id"); err != nil || got != original {
+	if got, err := store.Get(t.Context(), "id"); err != nil || got != original {
 		t.Errorf("stored URL = (%q, %v), want %q", got, err, original)
 	}
 }
@@ -33,7 +33,7 @@ func TestMemoryConcurrentDuplicateID(t *testing.T) {
 		go func(i int) {
 			defer workers.Done()
 			url := fmt.Sprintf("https://example.com/%d", i)
-			err := store.Save("same-id", url)
+			err := store.Save(t.Context(), "same-id", url)
 			if err == nil {
 				winners <- url
 			} else if !errors.Is(err, ErrAlreadyExists) {
@@ -47,30 +47,30 @@ func TestMemoryConcurrentDuplicateID(t *testing.T) {
 		t.Fatalf("successful saves = %d, want 1", len(winners))
 	}
 	winner := <-winners
-	if got, err := store.Get("same-id"); err != nil || got != winner {
+	if got, err := store.Get(t.Context(), "same-id"); err != nil || got != winner {
 		t.Errorf("stored URL = (%q, %v), want winner %q", got, err, winner)
 	}
 }
 
 func TestMemory(t *testing.T) {
 	store := NewMemory()
-	if _, err := store.Get("missing"); err == nil {
+	if _, err := store.Get(t.Context(), "missing"); err == nil {
 		t.Error("expected an error for unknown ID")
 	}
 	for id, original := range map[string]string{
 		"first":  "https://example.com/first",
 		"second": "https://example.com/second",
 	} {
-		if err := store.Save(id, original); err != nil {
+		if err := store.Save(t.Context(), id, original); err != nil {
 			t.Fatal(err)
 		}
-		got, err := store.Get(id)
+		got, err := store.Get(t.Context(), id)
 		if err != nil || got != original {
 			t.Errorf("Get(%q) = (%q, %v), want %q", id, got, err, original)
 		}
 	}
 	other := NewMemory()
-	if _, err := other.Get("first"); err == nil {
+	if _, err := other.Get(t.Context(), "first"); err == nil {
 		t.Error("independent stores must not share links")
 	}
 }

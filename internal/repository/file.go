@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,7 +47,7 @@ func NewFile(path string) (*File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse storage sequence: %w", err)
 		}
-		if err := f.memory.Save(record.ShortURL, record.OriginalURL); err != nil {
+		if err := f.memory.Save(context.Background(), record.ShortURL, record.OriginalURL); err != nil {
 			return nil, fmt.Errorf("restore link from storage: %w", err)
 		}
 		if number > f.next {
@@ -63,30 +65,48 @@ func (f *File) NextCounter() uint64 {
 	return f.next
 }
 
-func (f *File) Save(id, url string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.memory.Save(id, url); err != nil {
-		return fmt.Errorf("save link to file storage: %w", err)
-	}
-	record := fileRecord{UUID: strconv.FormatUint(f.next+1, 10), ShortURL: id, OriginalURL: url}
-	if err := f.appendRecord(record); err != nil {
-		f.memory.remove(id)
-		return err
-	}
-	f.next++
-	return nil
+func (f *File) Save(ctx context.Context, id, url string) error {
+	_, err := f.SaveBatch(ctx, []Link{{ID: id, URL: url}})
+	return err
 }
 
-func (f *File) appendRecord(record fileRecord) error {
+func (f *File) SaveBatch(ctx context.Context, links []Link) ([]string, error) {
+	if len(links) == 0 {
+		return nil, nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ids, err := f.memory.SaveBatch(ctx, links)
+	if err != nil {
+		return nil, fmt.Errorf("save links to file storage: %w", err)
+	}
+
+	if err := f.appendRecords(links); err != nil {
+		f.memory.removeBatch(links)
+		return nil, err
+	}
+	f.next += uint64(len(links))
+	return ids, nil
+}
+
+func (f *File) appendRecords(links []Link) error {
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	for i, link := range links {
+		record := fileRecord{UUID: strconv.FormatUint(f.next+uint64(i)+1, 10), ShortURL: link.ID, OriginalURL: link.URL}
+		if err := encoder.Encode(record); err != nil {
+			return fmt.Errorf("encode storage record: %w", err)
+		}
+	}
+
 	file, err := os.OpenFile(f.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return fmt.Errorf("open storage for append: %w", err)
 	}
-	encodeErr := json.NewEncoder(file).Encode(record)
+	_, writeErr := file.Write(data.Bytes())
 	closeErr := file.Close()
-	if encodeErr != nil {
-		return fmt.Errorf("append storage: %w", encodeErr)
+	if writeErr != nil {
+		return fmt.Errorf("append storage: %w", writeErr)
 	}
 	if closeErr != nil {
 		return fmt.Errorf("close storage: %w", closeErr)
@@ -94,8 +114,8 @@ func (f *File) appendRecord(record fileRecord) error {
 	return nil
 }
 
-func (f *File) Get(id string) (string, error) {
+func (f *File) Get(ctx context.Context, id string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.memory.Get(id)
+	return f.memory.Get(ctx, id)
 }
