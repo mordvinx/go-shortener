@@ -11,6 +11,9 @@ import (
 	"go.uber.org/zap"
 )
 
+const maxOriginalURLBytes = 2048
+const originalURLTooLong = "URL must be at most 2048 bytes"
+
 func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, middleware.MaxBodyBytes))
 
@@ -27,6 +30,10 @@ func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 
 	if len(body) == 0 {
 		http.Error(w, "URL not provided", http.StatusBadRequest)
+		return
+	}
+	if len(body) > maxOriginalURLBytes {
+		http.Error(w, originalURLTooLong, http.StatusBadRequest)
 		return
 	}
 

@@ -37,6 +37,10 @@ func (h *Handler) ShortenJSON(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}
+	if len(request.URL) > maxOriginalURLBytes {
+		http.Error(w, originalURLTooLong, http.StatusBadRequest)
+		return
+	}
 	parsed, err := url.Parse(request.URL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
 		http.Error(w, "Expected an absolute HTTP or HTTPS URL", http.StatusBadRequest)
