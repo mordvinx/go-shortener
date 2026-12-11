@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -25,7 +26,7 @@ func main() {
 
 	cfg := config.GetConfig()
 
-	h := handler.Handler{Logger: logger, Base: cfg.Shortener.BaseURL}
+	h := handler.Handler{Logger: logger, Base: cfg.Shortener.BaseURL, AuthKey: []byte(os.Getenv("AUTH_SECRET"))}
 	var store service.Repository
 	var counter uint64
 
@@ -54,7 +55,17 @@ func main() {
 		store = repository.NewMemory()
 	}
 
-	h.Shortener = service.NewShortener(store, counter)
+	shortener := service.NewShortener(store, counter)
+	h.Shortener = shortener
+	deletions := make(chan handler.Deletion, 64)
+	h.Deletions = deletions
+	go func() {
+		for deletion := range deletions {
+			if err := shortener.DeleteBatch(deletion.UserID, deletion.IDs); err != nil {
+				logger.Error("delete user URLs", zap.Error(err))
+			}
+		}
+	}()
 	if err := http.ListenAndServe(cfg.Server.Address, h.Router()); err != nil {
 		logger.Fatal("serve HTTP", zap.Error(err))
 	}

@@ -15,13 +15,13 @@ func TestFileRestoreAndDuplicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(t.Context(), "first", "https://example.com/first"); err != nil {
+	if err := store.Save(t.Context(), Link{ID: "first", URL: "https://example.com/first"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(t.Context(), "second", "https://example.com/second"); err != nil {
+	if err := store.Save(t.Context(), Link{ID: "second", URL: "https://example.com/second"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(t.Context(), "first", "https://wrong.example"); !errors.Is(err, ErrAlreadyExists) {
+	if err := store.Save(t.Context(), Link{ID: "first", URL: "https://wrong.example"}); !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("duplicate error=%v", err)
 	}
 	restored, err := NewFile(path)
@@ -56,7 +56,7 @@ func TestFileRestoreMaximumSequence(t *testing.T) {
 	if store.NextCounter() != 12 {
 		t.Fatalf("counter=%d, want 12", store.NextCounter())
 	}
-	if err := store.Save(t.Context(), "c", "https://example.com/c"); err != nil {
+	if err := store.Save(t.Context(), Link{ID: "c", URL: "https://example.com/c"}); err != nil {
 		t.Fatal(err)
 	}
 	restored, err := NewFile(path)
@@ -108,7 +108,7 @@ func TestFileWriteError(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(t.Context(), "new", "https://example.com/new"); err == nil {
+	if err := store.Save(t.Context(), Link{ID: "new", URL: "https://example.com/new"}); err == nil {
 		t.Fatal("expected write error")
 	}
 	if _, err := store.Get(t.Context(), "new"); err == nil {
@@ -120,7 +120,7 @@ func TestFileWriteError(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(t.Context(), "new", "https://example.com/new"); err != nil {
+	if err := store.Save(t.Context(), Link{ID: "new", URL: "https://example.com/new"}); err != nil {
 		t.Fatalf("retry save: %v", err)
 	}
 	restored, err := NewFile(path)
@@ -152,7 +152,7 @@ func TestFileAppendsJSONL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(t.Context(), "second", "https://example.com/second"); err != nil {
+	if err := store.Save(t.Context(), Link{ID: "second", URL: "https://example.com/second"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
