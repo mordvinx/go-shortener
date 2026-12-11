@@ -10,9 +10,11 @@ import (
 )
 
 type Repository interface {
-	Save(ctx context.Context, id, url string) error
+	Save(context.Context, repository.Link) error
 	SaveBatch(context.Context, []repository.Link) ([]string, error)
 	Get(ctx context.Context, id string) (string, error)
+	ListByUser(ctx context.Context, userID string) ([]repository.Link, error)
+	DeleteBatch(userID string, ids []string) error
 }
 
 type DuplicateURL struct {
@@ -31,7 +33,7 @@ func NewShortener(repository Repository, initialCounter uint64) *Shortener {
 	return &Shortener{repository: repository, counter: initialCounter}
 }
 
-func (s *Shortener) Shorten(ctx context.Context, url string) (string, error) {
+func (s *Shortener) Shorten(ctx context.Context, url, userID string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -39,7 +41,7 @@ func (s *Shortener) Shorten(ctx context.Context, url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := s.repository.Save(ctx, id, url); err != nil {
+	if err := s.repository.Save(ctx, repository.Link{ID: id, URL: url, UserID: userID}); err != nil {
 		var duplicate *repository.DuplicateURL
 		if errors.As(err, &duplicate) {
 			return "", &DuplicateURL{ID: duplicate.ID}
@@ -50,7 +52,7 @@ func (s *Shortener) Shorten(ctx context.Context, url string) (string, error) {
 	return id, nil
 }
 
-func (s *Shortener) ShortenBatch(ctx context.Context, urls []string) ([]string, error) {
+func (s *Shortener) ShortenBatch(ctx context.Context, urls []string, userID string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -60,7 +62,7 @@ func (s *Shortener) ShortenBatch(ctx context.Context, urls []string) ([]string, 
 		if err != nil {
 			return nil, err
 		}
-		links[i] = repository.Link{ID: id, URL: url}
+		links[i] = repository.Link{ID: id, URL: url, UserID: userID}
 	}
 	ids, err := s.repository.SaveBatch(ctx, links)
 	if err != nil {
@@ -72,4 +74,12 @@ func (s *Shortener) ShortenBatch(ctx context.Context, urls []string) ([]string, 
 
 func (s *Shortener) Resolve(ctx context.Context, short string) (string, error) {
 	return s.repository.Get(ctx, short)
+}
+
+func (s *Shortener) ListByUser(ctx context.Context, userID string) ([]repository.Link, error) {
+	return s.repository.ListByUser(ctx, userID)
+}
+
+func (s *Shortener) DeleteBatch(userID string, ids []string) error {
+	return s.repository.DeleteBatch(userID, ids)
 }

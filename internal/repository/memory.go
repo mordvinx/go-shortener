@@ -9,24 +9,28 @@ import (
 
 var ErrNotFound = errors.New("short ID not found")
 
+var ErrDeleted = errors.New("short URL deleted")
+
 var ErrAlreadyExists = errors.New("short ID already exists")
 
 type Memory struct {
 	mu    sync.Mutex
-	links map[string]string
+	links map[string]Link
 }
 
 func NewMemory() *Memory {
-	return &Memory{links: make(map[string]string)}
+	return &Memory{links: make(map[string]Link)}
 }
 
 type Link struct {
-	ID  string
-	URL string
+	ID      string
+	URL     string
+	UserID  string
+	Deleted bool
 }
 
-func (m *Memory) Save(ctx context.Context, id, url string) error {
-	_, err := m.SaveBatch(ctx, []Link{{ID: id, URL: url}})
+func (m *Memory) Save(ctx context.Context, link Link) error {
+	_, err := m.SaveBatch(ctx, []Link{link})
 	return err
 }
 
@@ -45,7 +49,7 @@ func (m *Memory) SaveBatch(ctx context.Context, links []Link) ([]string, error) 
 	}
 	ids := make([]string, len(links))
 	for i, link := range links {
-		m.links[link.ID] = link.URL
+		m.links[link.ID] = link
 		ids[i] = link.ID
 	}
 	return ids, nil
@@ -57,11 +61,14 @@ func (m *Memory) Get(ctx context.Context, id string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	url, ok := m.links[id]
+	link, ok := m.links[id]
 	if !ok {
 		return "", fmt.Errorf("short ID %q: %w", id, ErrNotFound)
 	}
-	return url, nil
+	if link.Deleted {
+		return "", ErrDeleted
+	}
+	return link.URL, nil
 }
 
 func (m *Memory) removeBatch(links []Link) {
@@ -70,4 +77,32 @@ func (m *Memory) removeBatch(links []Link) {
 	for _, link := range links {
 		delete(m.links, link.ID)
 	}
+}
+
+func (m *Memory) ListByUser(ctx context.Context, userID string) ([]Link, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var links []Link
+	for _, link := range m.links {
+		if link.UserID == userID && !link.Deleted {
+			links = append(links, link)
+		}
+	}
+	return links, nil
+}
+
+func (m *Memory) DeleteBatch(userID string, ids []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range ids {
+		link, ok := m.links[id]
+		if ok && link.UserID == userID {
+			link.Deleted = true
+			m.links[id] = link
+		}
+	}
+	return nil
 }

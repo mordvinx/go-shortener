@@ -16,6 +16,8 @@ type fileRecord struct {
 	UUID        string `json:"uuid"`
 	ShortURL    string `json:"short_url"`
 	OriginalURL string `json:"original_url"`
+	UserID      string `json:"user_id,omitempty"`
+	Deleted     bool   `json:"is_deleted,omitempty"`
 }
 
 type File struct {
@@ -43,11 +45,15 @@ func NewFile(path string) (*File, error) {
 		} else if err != nil {
 			return nil, fmt.Errorf("decode storage: %w", err)
 		}
+		if record.Deleted {
+			_ = f.memory.DeleteBatch(record.UserID, []string{record.ShortURL})
+			continue
+		}
 		number, err := strconv.ParseUint(record.UUID, 10, 64)
 		if err != nil {
 			return nil, fmt.Errorf("parse storage sequence: %w", err)
 		}
-		if err := f.memory.Save(context.Background(), record.ShortURL, record.OriginalURL); err != nil {
+		if err := f.memory.Save(context.Background(), Link{ID: record.ShortURL, URL: record.OriginalURL, UserID: record.UserID}); err != nil {
 			return nil, fmt.Errorf("restore link from storage: %w", err)
 		}
 		if number > f.next {
@@ -65,8 +71,8 @@ func (f *File) NextCounter() uint64 {
 	return f.next
 }
 
-func (f *File) Save(ctx context.Context, id, url string) error {
-	_, err := f.SaveBatch(ctx, []Link{{ID: id, URL: url}})
+func (f *File) Save(ctx context.Context, link Link) error {
+	_, err := f.SaveBatch(ctx, []Link{link})
 	return err
 }
 
@@ -81,7 +87,11 @@ func (f *File) SaveBatch(ctx context.Context, links []Link) ([]string, error) {
 		return nil, fmt.Errorf("save links to file storage: %w", err)
 	}
 
-	if err := f.appendRecords(links); err != nil {
+	records := make([]fileRecord, len(links))
+	for i, link := range links {
+		records[i] = fileRecord{UUID: strconv.FormatUint(f.next+uint64(i)+1, 10), ShortURL: link.ID, OriginalURL: link.URL, UserID: link.UserID}
+	}
+	if err := f.appendRecords(records); err != nil {
 		f.memory.removeBatch(links)
 		return nil, err
 	}
@@ -89,11 +99,10 @@ func (f *File) SaveBatch(ctx context.Context, links []Link) ([]string, error) {
 	return ids, nil
 }
 
-func (f *File) appendRecords(links []Link) error {
+func (f *File) appendRecords(records []fileRecord) error {
 	var data bytes.Buffer
 	encoder := json.NewEncoder(&data)
-	for i, link := range links {
-		record := fileRecord{UUID: strconv.FormatUint(f.next+uint64(i)+1, 10), ShortURL: link.ID, OriginalURL: link.URL}
+	for _, record := range records {
 		if err := encoder.Encode(record); err != nil {
 			return fmt.Errorf("encode storage record: %w", err)
 		}
@@ -114,8 +123,40 @@ func (f *File) appendRecords(links []Link) error {
 	return nil
 }
 
+func (f *File) DeleteBatch(userID string, ids []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	links, err := f.memory.ListByUser(context.Background(), userID)
+	if err != nil {
+		return err
+	}
+	requested := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		requested[id] = true
+	}
+	var records []fileRecord
+	for _, link := range links {
+		if requested[link.ID] {
+			records = append(records, fileRecord{ShortURL: link.ID, UserID: userID, Deleted: true})
+		}
+	}
+	if len(records) == 0 {
+		return nil
+	}
+	if err := f.appendRecords(records); err != nil {
+		return err
+	}
+	return f.memory.DeleteBatch(userID, ids)
+}
+
 func (f *File) Get(ctx context.Context, id string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.memory.Get(ctx, id)
+}
+
+func (f *File) ListByUser(ctx context.Context, userID string) ([]Link, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.memory.ListByUser(ctx, userID)
 }

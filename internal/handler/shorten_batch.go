@@ -59,7 +59,7 @@ func (h *Handler) ShortenBatch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	ids, err := h.Shortener.ShortenBatch(r.Context(), urls)
+	ids, err := h.Shortener.ShortenBatch(r.Context(), urls, userFrom(r).id)
 	if err != nil {
 		h.logger().Error("failed to shorten URLs", zap.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
