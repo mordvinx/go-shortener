@@ -58,16 +58,15 @@ func main() {
 	h.Shortener = shortener
 	deletions := make(chan handler.Deletion, cfg.DeleteQueueSize)
 	h.Deletions = deletions
-	go func() {
-		for deletion := range deletions {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			err := shortener.DeleteBatch(ctx, deletion.UserID, deletion.IDs)
-			cancel()
-			if err != nil {
-				logger.Error("delete user URLs", zap.Error(err))
-			}
+	deletionTicker := time.NewTicker(50 * time.Millisecond)
+	defer deletionTicker.Stop()
+	go runDeletions(deletions, deletionTicker.C, 128, func(deletion handler.Deletion) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := shortener.DeleteBatch(ctx, deletion.UserID, deletion.IDs); err != nil {
+			logger.Error("delete user URLs", zap.Error(err))
 		}
-	}()
+	})
 	if err := http.ListenAndServe(cfg.Server.Address, h.Router()); err != nil {
 		logger.Fatal("serve HTTP", zap.Error(err))
 	}

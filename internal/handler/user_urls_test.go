@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/mordvinx/go-shortener/internal/repository"
 	"github.com/mordvinx/go-shortener/internal/service"
 )
@@ -27,7 +29,10 @@ func TestDeleteUserURLsQueueFull(t *testing.T) {
 }
 
 func TestUserURLs(t *testing.T) {
-	h := &Handler{Base: "http://localhost:8080/", Shortener: service.NewShortener(repository.NewMemory(), 0)}
+	h := &Handler{
+		Base: "http://localhost:8080/", Shortener: service.NewShortener(repository.NewMemory(), 0),
+		AuthKey: []byte("test-secret"),
+	}
 	router := h.Router()
 	request := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		t.Helper()
@@ -73,5 +78,19 @@ func TestUserURLs(t *testing.T) {
 	rejected := request(http.MethodGet, "/api/user/urls", "", &tampered)
 	if rejected.Code != http.StatusUnauthorized || len(rejected.Result().Cookies()) != 1 {
 		t.Fatalf("tampered cookie: status=%d, cookies=%v", rejected.Code, rejected.Result().Cookies())
+	}
+
+	now := time.Now()
+	expired, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Subject:   (userTokens{key: h.AuthKey}).verify(owner.Value),
+		IssuedAt:  jwt.NewNumericDate(now.Add(-2 * time.Hour)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(-time.Hour)),
+	}).SignedString(h.AuthKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected = request(http.MethodGet, "/api/user/urls", "", &http.Cookie{Name: userCookie, Value: expired})
+	if rejected.Code != http.StatusUnauthorized {
+		t.Fatalf("expired cookie: got status %d, want %d", rejected.Code, http.StatusUnauthorized)
 	}
 }
