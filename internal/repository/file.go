@@ -46,7 +46,7 @@ func NewFile(path string) (*File, error) {
 			return nil, fmt.Errorf("decode storage: %w", err)
 		}
 		if record.Deleted {
-			_ = f.memory.DeleteBatch(record.UserID, []string{record.ShortURL})
+			_ = f.memory.DeleteBatch(context.Background(), record.UserID, []string{record.ShortURL})
 			continue
 		}
 		number, err := strconv.ParseUint(record.UUID, 10, 64)
@@ -123,10 +123,13 @@ func (f *File) appendRecords(records []fileRecord) error {
 	return nil
 }
 
-func (f *File) DeleteBatch(userID string, ids []string) error {
+func (f *File) DeleteBatch(ctx context.Context, userID string, ids []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	links, err := f.memory.ListByUser(context.Background(), userID)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	links, err := f.memory.ListByUser(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -143,10 +146,14 @@ func (f *File) DeleteBatch(userID string, ids []string) error {
 	if len(records) == 0 {
 		return nil
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := f.appendRecords(records); err != nil {
 		return err
 	}
-	return f.memory.DeleteBatch(userID, ids)
+	// The deletion is already on disk, so update memory even if the context expired.
+	return f.memory.DeleteBatch(context.WithoutCancel(ctx), userID, ids)
 }
 
 func (f *File) Get(ctx context.Context, id string) (string, error) {

@@ -11,6 +11,21 @@ import (
 	"github.com/mordvinx/go-shortener/internal/service"
 )
 
+func TestDeleteUserURLsQueueFull(t *testing.T) {
+	queue := make(chan Deletion, 1)
+	h := &Handler{Deletions: queue}
+	router := h.Router()
+
+	for _, status := range []int{http.StatusAccepted, http.StatusServiceUnavailable} {
+		r := httptest.NewRequest(http.MethodDelete, "/api/user/urls", strings.NewReader(`["abc"]`))
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("delete: got status %d, want %d", w.Code, status)
+		}
+	}
+}
+
 func TestUserURLs(t *testing.T) {
 	h := &Handler{Base: "http://localhost:8080/", Shortener: service.NewShortener(repository.NewMemory(), 0)}
 	router := h.Router()

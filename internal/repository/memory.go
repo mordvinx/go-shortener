@@ -94,9 +94,12 @@ func (m *Memory) ListByUser(ctx context.Context, userID string) ([]Link, error) 
 	return links, nil
 }
 
-func (m *Memory) DeleteBatch(userID string, ids []string) error {
+func (m *Memory) DeleteBatch(ctx context.Context, userID string, ids []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	for _, id := range ids {
 		link, ok := m.links[id]
 		if ok && link.UserID == userID {

@@ -134,9 +134,7 @@ func (p *Postgres) ListByUser(ctx context.Context, userID string) ([]Link, error
 	return links, rows.Err()
 }
 
-func (p *Postgres) DeleteBatch(userID string, ids []string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
+func (p *Postgres) DeleteBatch(ctx context.Context, userID string, ids []string) error {
 	_, err := p.db.ExecContext(ctx, `UPDATE shortened_urls SET is_deleted = TRUE
 		WHERE user_id = $1 AND short_id = ANY($2::text[]) AND NOT is_deleted`, userID, ids)
 	return err

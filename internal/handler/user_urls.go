@@ -16,7 +16,7 @@ type userURL struct {
 func (h *Handler) UserURLs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	user := userFrom(r)
-	if user.id == "" || user.invalidCookie {
+	if user.invalidCookie {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
 	}

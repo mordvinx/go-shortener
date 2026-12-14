@@ -20,7 +20,10 @@ type requestUser struct {
 }
 
 func userFrom(r *http.Request) requestUser {
-	user, _ := r.Context().Value(userKey{}).(requestUser)
+	user, ok := r.Context().Value(userKey{}).(requestUser)
+	if !ok {
+		return requestUser{invalidCookie: true}
+	}
 	return user
 }
 

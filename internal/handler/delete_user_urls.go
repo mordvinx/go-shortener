@@ -16,7 +16,7 @@ type Deletion struct {
 
 func (h *Handler) DeleteUserURLs(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
-	if user.id == "" || user.invalidCookie {
+	if user.invalidCookie {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
 	}
@@ -43,14 +43,14 @@ func (h *Handler) DeleteUserURLs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if h.Deletions == nil {
-		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+	if r.Context().Err() != nil {
 		return
 	}
 
 	select {
 	case h.Deletions <- Deletion{UserID: user.id, IDs: ids}:
 		w.WriteHeader(http.StatusAccepted)
-	case <-r.Context().Done():
+	default:
+		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 	}
 }

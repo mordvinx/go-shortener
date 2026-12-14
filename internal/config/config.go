@@ -16,9 +16,11 @@ type StorageConfig struct {
 }
 
 type Config struct {
-	Storage   StorageConfig
-	Server    ServerConfig
-	Shortener ShortenerConfig
+	Storage         StorageConfig
+	Server          ServerConfig
+	Shortener       ShortenerConfig
+	AuthKey         string
+	DeleteQueueSize int
 }
 
 func GetConfig() *Config {
@@ -28,7 +30,7 @@ func GetConfig() *Config {
 }
 
 func parseFlags() *Config {
-	parsedOptions := new(Config)
+	parsedOptions := &Config{DeleteQueueSize: 64}
 
 	flag.StringVar(&parsedOptions.Server.Address, "a", ":8080", "Укажите адрес запуска HTTP-сервера (например, localhost:8888)")
 	flag.StringVar(&parsedOptions.Shortener.BaseURL, "b", "http://localhost:8080/", "Укажите базовый URL для сокращенных ссылок")

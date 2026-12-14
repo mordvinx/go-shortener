@@ -1,6 +1,9 @@
 package config
 
-import "os"
+import (
+	"os"
+	"strconv"
+)
 
 func parseEnv(cfg *Config) {
 	if dsn, ok := os.LookupEnv("DATABASE_DSN"); ok && dsn != "" {
@@ -17,5 +20,10 @@ func parseEnv(cfg *Config) {
 
 	if base, ok := os.LookupEnv("BASE_URL"); ok && base != "" {
 		cfg.Shortener.BaseURL = base
+	}
+
+	cfg.AuthKey = os.Getenv("AUTH_SECRET")
+	if size, err := strconv.Atoi(os.Getenv("DELETE_QUEUE_SIZE")); err == nil && size > 0 {
+		cfg.DeleteQueueSize = size
 	}
 }

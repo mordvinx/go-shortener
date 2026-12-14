@@ -22,7 +22,9 @@ func (r failingRepository) ListByUser(context.Context, string) ([]repository.Lin
 	return nil, r.err
 }
 
-func (r failingRepository) DeleteBatch(string, []string) error { return r.err }
+func (r failingRepository) DeleteBatch(context.Context, string, []string) error {
+	return r.err
+}
 
 func TestShortenerRepositoryErrors(t *testing.T) {
 	want := errors.New("storage unavailable")

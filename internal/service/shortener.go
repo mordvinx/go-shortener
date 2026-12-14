@@ -14,7 +14,7 @@ type Repository interface {
 	SaveBatch(context.Context, []repository.Link) ([]string, error)
 	Get(ctx context.Context, id string) (string, error)
 	ListByUser(ctx context.Context, userID string) ([]repository.Link, error)
-	DeleteBatch(userID string, ids []string) error
+	DeleteBatch(ctx context.Context, userID string, ids []string) error
 }
 
 type DuplicateURL struct {
@@ -80,6 +80,6 @@ func (s *Shortener) ListByUser(ctx context.Context, userID string) ([]repository
 	return s.repository.ListByUser(ctx, userID)
 }
 
-func (s *Shortener) DeleteBatch(userID string, ids []string) error {
-	return s.repository.DeleteBatch(userID, ids)
+func (s *Shortener) DeleteBatch(ctx context.Context, userID string, ids []string) error {
+	return s.repository.DeleteBatch(ctx, userID, ids)
 }
