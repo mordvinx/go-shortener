@@ -22,7 +22,7 @@ type recordingShortener struct {
 	err    error
 }
 
-func (s *recordingShortener) Shorten(context.Context, string) (string, error) {
+func (s *recordingShortener) Shorten(context.Context, string, string) (string, error) {
 	s.called = true
 	if s.err != nil {
 		return "", s.err
@@ -30,13 +30,17 @@ func (s *recordingShortener) Shorten(context.Context, string) (string, error) {
 	return "test-id", nil
 }
 
-func (s *recordingShortener) ShortenBatch(context.Context, []string) ([]string, error) {
+func (s *recordingShortener) ShortenBatch(context.Context, []string, string) ([]string, error) {
 	s.called = true
 	return nil, s.err
 }
 
 func (s *recordingShortener) Resolve(context.Context, string) (string, error) {
 	return "", s.err
+}
+
+func (s *recordingShortener) ListByUser(context.Context, string) ([]repository.Link, error) {
+	return nil, s.err
 }
 
 func TestShortenBodyReadError(t *testing.T) {
@@ -99,6 +103,7 @@ func TestShortenersHonorCanceledRequest(t *testing.T) {
 		{http.MethodPost, "/api/shorten", `{"url":"https://example.com/"}`},
 		{http.MethodPost, "/api/shorten/batch", `[{"correlation_id":"1","original_url":"https://example.com/"}]`},
 		{http.MethodGet, "/unknown", ""},
+		{http.MethodGet, "/api/user/urls", ""},
 	} {
 		t.Run(tt.path, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())

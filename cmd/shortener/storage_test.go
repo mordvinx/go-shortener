@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"os/exec"
@@ -67,6 +68,11 @@ func TestStorageSurvivesRestart(t *testing.T) {
 			assertStoredLink(t, address, second, "https://example.com/second")
 		})
 	}
+	t.Run("file preserves link ownership", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "owned.jsonl")
+		checkStoredOwnership(t, binaryPath, dir, []string{"-f", path})
+	})
 	t.Run("memory without configured storage", func(t *testing.T) {
 		dir := t.TempDir()
 		address, stop := startStorageServer(t, binaryPath, dir, nil, nil)
@@ -118,7 +124,140 @@ func TestStorageSurvivesRestart(t *testing.T) {
 			t.Fatal("counter did not advance after restart")
 		}
 		assertMissingLink(t, address, "unknown-id")
+		stop()
+		checkStoredOwnership(t, binaryPath, dir, args)
 	})
+}
+
+func checkStoredOwnership(t *testing.T, binaryPath, dir string, args []string) {
+	t.Helper()
+	env := []string{"AUTH_SECRET=integration-test-only-key"}
+	address, stop := startStorageServer(t, binaryPath, dir, args, env)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar, Timeout: time.Second}
+	const original = "https://example.com/owned-url"
+	created, err := client.Post("http://"+address+"/", "text/plain", strings.NewReader(original))
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, readErr := io.ReadAll(created.Body)
+	created.Body.Close()
+	if created.StatusCode != http.StatusCreated || readErr != nil {
+		t.Fatalf("create owned URL: status=%d, error=%v", created.StatusCode, readErr)
+	}
+	stop()
+
+	address, stop = startStorageServer(t, binaryPath, dir, args, env)
+	res, err := client.Get("http://" + address + "/api/user/urls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("list after restart: status=%d", res.StatusCode)
+	}
+	var links []struct {
+		Short    string `json:"short_url"`
+		Original string `json:"original_url"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&links); err != nil {
+		t.Fatal(err)
+	}
+	createdURL, err := url.Parse(string(short))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != 1 || links[0].Original != original || links[0].Short != "http://"+address+createdURL.Path {
+		t.Fatalf("unexpected owned URLs after restart: %+v", links)
+	}
+
+	const otherOriginal = "https://example.com/other-owner"
+	otherURL := createStoredLink(t, address, otherOriginal, false)
+	otherID := otherURL[strings.LastIndex(otherURL, "/")+1:]
+	ownerID := strings.TrimPrefix(createdURL.Path, "/")
+
+	second, err := client.Post("http://"+address+"/", "text/plain", strings.NewReader("https://example.com/second-owned-url"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondShort, readErr := io.ReadAll(second.Body)
+	second.Body.Close()
+	if second.StatusCode != http.StatusCreated || readErr != nil {
+		t.Fatalf("create second owned URL: status=%d, error=%v", second.StatusCode, readErr)
+	}
+	secondURL, err := url.Parse(string(secondShort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal([]string{ownerID, strings.TrimPrefix(secondURL.Path, "/"), otherID, "unknown-id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		payload string
+		status  int
+	}{
+		{payload: `["`, status: http.StatusBadRequest},
+		{payload: string(payload), status: http.StatusAccepted},
+	} {
+		req, err := http.NewRequest(http.MethodDelete, "http://"+address+"/api/user/urls", strings.NewReader(tc.payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		deletion, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deletion.Body.Close()
+		if deletion.StatusCode != tc.status {
+			t.Fatalf("delete: status=%d, want %d", deletion.StatusCode, tc.status)
+		}
+	}
+
+	assertDeletedLink(t, address, createdURL.Path)
+	assertDeletedLink(t, address, secondURL.Path)
+	assertStoredLink(t, address, otherURL, otherOriginal)
+	list, err := client.Get("http://" + address + "/api/user/urls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list.Body.Close()
+	if list.StatusCode != http.StatusNoContent {
+		t.Fatalf("list after deletion: status=%d, want 204", list.StatusCode)
+	}
+
+	stop()
+	address, stop = startStorageServer(t, binaryPath, dir, args, env)
+	defer stop()
+	assertDeletedLink(t, address, createdURL.Path)
+	assertDeletedLink(t, address, secondURL.Path)
+	assertStoredLink(t, address, otherURL, otherOriginal)
+}
+
+func assertDeletedLink(t *testing.T, address, path string) {
+	t.Helper()
+	client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		res, err := client.Get("http://" + address + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode == http.StatusGone {
+			return
+		}
+		if res.StatusCode != http.StatusTemporaryRedirect || time.Now().After(deadline) {
+			t.Fatalf("resolve deleted URL: status=%d, want 410", res.StatusCode)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func assertDuplicateLink(t *testing.T, address, original, want string) {
@@ -224,7 +363,7 @@ func startStorageServer(t *testing.T, binaryPath, dir string, args, env []string
 	cmd := exec.CommandContext(ctx, binaryPath, append([]string{"-a", address, "-b", "http://" + address}, args...)...)
 	cmd.Dir = dir
 	for _, item := range os.Environ() {
-		if !strings.HasPrefix(item, "SERVER_ADDRESS=") && !strings.HasPrefix(item, "BASE_URL=") && !strings.HasPrefix(item, "FILE_STORAGE_PATH=") && !strings.HasPrefix(item, "DATABASE_DSN=") {
+		if !strings.HasPrefix(item, "SERVER_ADDRESS=") && !strings.HasPrefix(item, "BASE_URL=") && !strings.HasPrefix(item, "FILE_STORAGE_PATH=") && !strings.HasPrefix(item, "DATABASE_DSN=") && !strings.HasPrefix(item, "AUTH_SECRET=") {
 			cmd.Env = append(cmd.Env, item)
 		}
 	}

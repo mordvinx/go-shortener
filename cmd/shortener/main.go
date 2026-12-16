@@ -25,7 +25,7 @@ func main() {
 
 	cfg := config.GetConfig()
 
-	h := handler.Handler{Logger: logger, Base: cfg.Shortener.BaseURL}
+	h := handler.Handler{Logger: logger, Base: cfg.Shortener.BaseURL, AuthKey: []byte(cfg.AuthKey)}
 	var store service.Repository
 	var counter uint64
 
@@ -54,7 +54,19 @@ func main() {
 		store = repository.NewMemory()
 	}
 
-	h.Shortener = service.NewShortener(store, counter)
+	shortener := service.NewShortener(store, counter)
+	h.Shortener = shortener
+	deletions := make(chan handler.Deletion, cfg.DeleteQueueSize)
+	h.Deletions = deletions
+	deletionTicker := time.NewTicker(50 * time.Millisecond)
+	defer deletionTicker.Stop()
+	go runDeletions(deletions, deletionTicker.C, 128, func(deletion handler.Deletion) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := shortener.DeleteBatch(ctx, deletion.UserID, deletion.IDs); err != nil {
+			logger.Error("delete user URLs", zap.Error(err))
+		}
+	})
 	if err := http.ListenAndServe(cfg.Server.Address, h.Router()); err != nil {
 		logger.Fatal("serve HTTP", zap.Error(err))
 	}

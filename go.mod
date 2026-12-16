@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/go-chi/chi/v5 v5.4.0
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/pressly/goose/v3 v3.24.1
 	go.uber.org/zap v1.28.0
